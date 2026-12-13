@@ -1,10 +1,12 @@
 "use client";
 import { rememberCheckout } from "@/lib/checkout-recovery";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CheckCircle2, LockKeyhole, X } from "lucide-react";
 import { customerApi, money, savedAddresses, saveAddress, uploadEvidence, type Address, type Quote, type Selection } from "@/lib/customer-checkout";
-import { errorMessage, track, type Vehicle } from "@/lib/customer";
+import { track, type Vehicle } from "@/lib/customer";
+import { CustomerError, errorMessage } from "@/lib/customer-errors";
 import RenewalRegistration from "./RenewalRegistration";
 import PriceBreakdown from "./PriceBreakdown";
 import DeliveryAddressPicker from "./DeliveryAddressPicker";
@@ -22,6 +24,7 @@ export default function CustomerCheckout({ selection, vehicles, onRegistrationSa
   const [quoteResult, setQuoteResult] = useState<{ requestKey: string; quote: Quote } | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const [files, setFiles] = useState<Record<string, File>>({}); const [addresses, setAddresses] = useState<Address[]>([]); const [address, setAddress] = useState<Address | null>(null);
+  const [paymentUncertain, setPaymentUncertain] = useState(false);
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
   const uploadInputs = useRef<Record<string, HTMLInputElement | null>>({});
   const [addressesLoading, setAddressesLoading] = useState(mode === "details");
@@ -45,11 +48,11 @@ export default function CustomerCheckout({ selection, vehicles, onRegistrationSa
     const timer = window.setTimeout(() => {
       void customerApi<Quote>("checkout/quote", { selection: requested }).then((q) => {
         if (active) { setQuoteResult({ requestKey, quote: q }); setDate((previous) => previous >= q.earliestDeliveryDate ? previous : q.earliestDeliveryDate); }
-      }).catch((e) => { if (active) setError(errorMessage(e)); }).finally(() => { if (active) setQuoteLoading(false); });
+      }).catch((e) => { if (active) setError(errorMessage(e, "Couldn’t load your price. Refresh prices.")); }).finally(() => { if (active) setQuoteLoading(false); });
     }, 200);
     return () => { active = false; window.clearTimeout(timer); };
   }, [key, requestKey, refreshKey, initialQuote]);
-  useEffect(() => { if (mode !== "details") return; let active = true; setAddressesLoading(true); void savedAddresses().then((items) => { if (!active) return; setAddresses(items); const primary = items.find((a) => a.isPrimary); if (primary) setAddress((current) => current || primary); }).catch((e) => { if (active) setError(errorMessage(e)); }).finally(() => { if (active) setAddressesLoading(false); }); return () => { active = false; }; }, [mode]);
+  useEffect(() => { if (mode !== "details") return; let active = true; setAddressesLoading(true); void savedAddresses().then((items) => { if (!active) return; setAddresses(items); const primary = items.find((a) => a.isPrimary); if (primary) setAddress((current) => current || primary); }).catch((e) => { if (active) setError(errorMessage(e, "Couldn’t load saved addresses. Enter one manually.")); }).finally(() => { if (active) setAddressesLoading(false); }); return () => { active = false; }; }, [mode]);
   function continueToDetails() {
     if (!quote || !user) return;
     if (quote.expiresAt <= Date.now()) { setRefreshKey((n) => n + 1); return; }
@@ -83,25 +86,38 @@ export default function CustomerCheckout({ selection, vehicles, onRegistrationSa
       </section>
       <div className="customer-checkout-final"><h2>Your renewal summary</h2><PriceBreakdown quote={quote} />
       <p className="customer-small customer-muted">{registrationSaves ? "Saving your vehicle details…" : !registrationReady ? "Save the plate and registration state for each selected vehicle to continue." : quote.requiredUploads.some((s) => !files[`${s.carId}/${s.evidenceType}`]) ? "Add all required document copies above to continue." : addressEditing ? "Finish choosing your delivery address above to continue." : !confirmed ? "Confirm your delivery address above to continue." : !date ? "Choose your delivery date above to continue." : "Everything is ready. Complete your payment to start the renewal."}</p>
-      {error && <div className="customer-error" role="alert">{error}</div>}
+      {error && <div className="customer-error" role="alert">{error}{paymentUncertain && <> <Link className="customer-link" href="/renew/orders?tab=ongoing">View orders</Link></>}</div>}
       {status && <div role="status" className="customer-notice">{status}</div>}
       <button className="customer-primary customer-full" disabled={busy || registrationSaves > 0 || addressEditing || !confirmed || !registrationReady || !date || quote.requiredUploads.some((s) => !files[`${s.carId}/${s.evidenceType}`])} onClick={async () => {
-        if (busy || registrationSaves || addressEditing || !address || !confirmed || !registrationReady) return; setBusy(true); setError("");
+        if (busy || registrationSaves || addressEditing || !address || !confirmed || !registrationReady) return; setBusy(true); setError(""); setPaymentUncertain(false);
+        let stage: "address" | "upload" | "payment" = "address";
         try {
-          if (quote.expiresAt <= Date.now()) throw new Error("Your quote has expired. Refresh your price before paying.");
-          if (quote.requiredUploads.some((slot) => !files[`${slot.carId}/${slot.evidenceType}`])) throw new Error("Upload all required documents before paying.");
-          if (!date || date < quote.earliestDeliveryDate) throw new Error("Choose an available delivery date.");
+          if (quote.expiresAt <= Date.now()) throw new CustomerError("Price expired. Refresh prices.");
+          if (quote.requiredUploads.some((slot) => !files[`${slot.carId}/${slot.evidenceType}`])) throw new CustomerError("Upload all required documents before paying.");
+          if (!date || date < quote.earliestDeliveryDate) throw new CustomerError("Choose an available delivery date.");
           setStatus("Saving your confirmed address…"); const saved = await saveAddress(address);
+          stage = "upload";
           const uploads: Record<string, Record<string, string>> = {};
           for (const slot of quote.requiredUploads) { setStatus(`Uploading ${slot.label}…`); uploads[slot.carId] ??= {};
             uploads[slot.carId][slot.evidenceType] = await uploadEvidence(files[`${slot.carId}/${slot.evidenceType}`], quote, slot.carId, slot.evidenceType); }
           setStatus("Opening secure payment…");
           void track("renewal_payment_initiated", { carId: selection[0].carId, documentTypes: selection.map((s) => s.documentId), totalAmountNGN: quote.amount });
+          stage = "payment";
           const result = await customerApi<{ link: string; txRef: string }>("checkout/start", { quoteToken: quote.quoteToken, addressId: saved.addressId, preferredDeliveryDate: date, uploads });
+          if (typeof result?.link !== "string" || !result.link) throw new Error("Invalid payment response");
           const uid = user?.uid;
           if (uid) rememberCheckout(result.txRef, uid);
           window.location.assign(result.link);
-        } catch (e) { setError(errorMessage(e)); setStatus(""); setBusy(false); void track("error_shown", { screenName: "web_checkout", errorCode: "checkout_failed", errorMessage: errorMessage(e) }); }
+        } catch (e) {
+          const uncertain = stage === "payment";
+          const message = uncertain ? "Check your orders before paying again." : errorMessage(e,
+            stage === "address" ? "Couldn’t save your address. Try again." : "Couldn’t upload your document. Try again.");
+          setPaymentUncertain(uncertain);
+          setError(message);
+          setStatus("");
+          setBusy(false);
+          void track("error_shown", { screenName: "web_checkout", errorCode: "checkout_failed", errorMessage: message });
+        }
       }}>{busy ? status || "Please wait…" : <>Pay {money(quote.amount)} <ArrowRight size={17} /></>}</button>
       <p className="customer-small text-center mt-3"><LockKeyhole size={13} className="inline mr-1" />Pay securely with Flutterwave, then return here to track your renewal.</p>
       <button disabled={busy} className="customer-link customer-small" onClick={() => setRefreshKey((n) => n + 1)}>Refresh prices</button>

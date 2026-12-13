@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { browserSessionPersistence, isSignInWithEmailLink, setPersistence, signInWithEmailLink, signOut, type User } from "firebase/auth";
 import { doc, runTransaction } from "firebase/firestore";
 import Link from "next/link";
-import { client, errorMessage, registrationAgent, registrationData, track } from "@/lib/customer";
+import { client, registrationAgent, registrationData, track } from "@/lib/customer";
+import { CustomerError, errorMessage } from "@/lib/customer-errors";
 import { clearEmailDraft, clearVerifiedPlate, readEmailDraft, rememberVerifiedPlate, requestEmailLink } from "@/lib/email-link";
 
 export default function PlateAccountPage() {
@@ -32,7 +33,7 @@ export default function PlateAccountPage() {
     let user = provenUser.current;
     if (!user) {
       const link = window.location.href;
-      if (!isSignInWithEmailLink(auth, link)) throw new Error("Open the link we sent to your email.");
+      if (!isSignInWithEmailLink(auth, link)) throw new CustomerError("Open the link we sent to your email.");
       await auth.authStateReady();
       if (auth.currentUser) await signOut(auth);
       clearVerifiedPlate();
@@ -42,7 +43,7 @@ export default function PlateAccountPage() {
       window.history.replaceState(null, "", "/renew/from-plate");
     }
     if (!user.emailVerified || user.email?.toLowerCase() !== enteredEmail || auth.currentUser?.uid !== user.uid) {
-      throw new Error("Confirm the email address you used to request the link.");
+      throw new CustomerError("Confirm the email address you used to request the link.");
     }
     const ref = doc(db, "users", user.uid);
     const authenticated = user;
@@ -55,7 +56,7 @@ export default function PlateAccountPage() {
       transaction.set(ref, data);
       return data;
     });
-    if (auth.currentUser?.uid !== user.uid) throw new Error("Your session changed. Request a new sign-in link.");
+    if (auth.currentUser?.uid !== user.uid) throw new CustomerError("Your session changed. Request a new sign-in link.");
     const resumePlate = draft && profile?.role === "buyer" && rememberVerifiedPlate(user.uid, draft);
     clearEmailDraft(draftId.current);
     void track("cta_tapped", { screenName: "web_email_link", ctaLabel: "Confirm email sign-in" });
@@ -81,9 +82,9 @@ export default function PlateAccountPage() {
       const code = (failure as { code?: string })?.code;
       if (code === "auth/invalid-action-code" || code === "auth/expired-action-code") {
         setShouldResend(true);
-        setError("This link is expired or has already been used. Check the email address or request a new link.");
+        setError("Request a new email link.");
       } else {
-        setError(errorMessage(failure));
+        setError(errorMessage(failure, resend ? "Couldn’t send the link. Try again." : "Couldn’t confirm your email. Try again."));
       }
     } finally { setBusy(false); }
   }

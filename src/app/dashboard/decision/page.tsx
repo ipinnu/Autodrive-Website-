@@ -1,5 +1,7 @@
 "use client";
 
+import { errorMessage, readServiceResponse } from "@/lib/customer-errors";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -69,18 +71,14 @@ async function workerRequest<T>(
   init: RequestInit = {},
 ): Promise<T> {
   if (!apiBaseUrl) {
-    throw new Error("Set NEXT_PUBLIC_AUTODRIVE_DELIVERY_API_BASE_URL in Vercel.");
+    throw new Error("Dashboard service unavailable");
   }
   const headers = await authHeaders(user);
   const response = await fetch(`${apiBaseUrl}${path}`, {
     ...init,
     headers: { ...headers, ...(init.headers ?? {}) },
   });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(body.message ?? "Cloudflare request failed.");
-  }
-  return body as T;
+  return readServiceResponse<T>(response);
 }
 
 function DashboardLogin({ onLogin, error }: { onLogin: (email: string, password: string) => void; error: string }) {
@@ -171,7 +169,7 @@ export default function DecisionPage() {
       setAutomation(body.payoutAutomation);
       setDataState("ready");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not load payout automation.");
+      setMessage(errorMessage(error, "Couldn’t load payouts. Try again."));
       setDataState("error");
     }
   }, [user]);
@@ -199,7 +197,7 @@ export default function DecisionPage() {
       setMessage(`Payout automation is now ${mode}.`);
       await loadAutomation(user);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not update payout automation.");
+      setMessage(errorMessage(error, "Couldn’t update payouts. Try again."));
     } finally {
       setSavingMode(null);
     }
@@ -218,7 +216,7 @@ export default function DecisionPage() {
       setMessage(`Payout review ${orderId} approved in Cloudflare.`);
       await loadAutomation(user);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not approve payout review.");
+      setMessage(errorMessage(error, "Couldn’t approve payout. Try again."));
     } finally {
       setApprovingOrder(null);
     }
@@ -227,15 +225,15 @@ export default function DecisionPage() {
   async function handleLogin(email: string, password: string) {
     setLoginError("");
     if (!isFirebaseConfigured) {
-      setLoginError("Firebase browser config is missing in Vercel env vars.");
+      setLoginError("Sign-in is unavailable. Try again later.");
       return;
     }
     try {
       const client = getFirebaseClient();
       if (!client) throw new Error("Firebase is not configured");
       await signInWithEmailAndPassword(client.auth, email, password);
-    } catch {
-      setLoginError("Could not sign in. Confirm this is an admin Firebase account.");
+    } catch (error) {
+      setLoginError(errorMessage(error, "Couldn’t sign in. Try again."));
     }
   }
 

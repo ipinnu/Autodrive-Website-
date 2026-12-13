@@ -5,7 +5,8 @@ import { ArrowLeft } from "lucide-react";
 import { useCustomer } from "./CustomerProvider";
 import CustomerCheckout from "./CustomerCheckout";
 import RenewalSteps from "./RenewalSteps";
-import { errorMessage, loadVehicles, type Vehicle } from "@/lib/customer";
+import { loadVehicles, type Vehicle } from "@/lib/customer";
+import { errorMessage } from "@/lib/customer-errors";
 import { readRenewalDraft } from "@/lib/renewal-draft";
 import type { Quote, Selection } from "@/lib/customer-checkout";
 
@@ -17,7 +18,7 @@ export default function CustomerCheckoutPage() {
   useEffect(() => {
     if (!user) return; let active = true; const saved = readRenewalDraft(user.uid); setDraft(saved);
     void loadVehicles(user.uid).then((cars) => { if (active) { setVehicles(cars); setLoaded(true); } })
-      .catch((e) => { if (active) setError(errorMessage(e)); });
+      .catch((e) => { if (active) setError(errorMessage(e, "Couldn’t load your renewal. Try again.")); });
     return () => { active = false; };
   }, [user]);
   return <div className="customer-main"><Link className="customer-back" href="/renew/orders"><ArrowLeft size={16} />Back to price review</Link><RenewalSteps step={2} />

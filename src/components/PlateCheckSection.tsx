@@ -3,24 +3,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, Bell, MailCheck, Search } from "lucide-react";
 import { normalizePlate, requestEmailLink, type PlateIntent } from "@/lib/email-link";
-import { errorMessage, track, validateDetails } from "@/lib/customer";
+import { track, validateDetails } from "@/lib/customer";
+import { errorMessage } from "@/lib/customer-errors";
+import { lookupPlate, statusLabels, type PlateResult, type Status } from "@/lib/plate-lookup";
 import VehicleIcon from "./VehicleIcon";
-
-const apiBase = process.env.NEXT_PUBLIC_DELIVERY_API_BASE_URL ||
-  "https://autodrive-delivery-api.autodrive-ng-f0f.workers.dev";
-
-type Status = "expired" | "watch" | "current" | "unknown";
-type PlateResult = {
-  vehicle?: { make: string; model: string };
-  documents: { type: string; expiryDate: string | null; status: Status }[];
-};
-
-const statusLabels: Record<Status, string> = {
-  expired: "Expired",
-  watch: "Expiring soon",
-  current: "Current",
-  unknown: "Expiry date not confirmed",
-};
 
 const statusStyles: Record<Status, string> = {
   expired: "text-red-800",
@@ -33,36 +19,6 @@ function formatDate(date: string) {
   return new Intl.DateTimeFormat("en-NG", {
     day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
   }).format(new Date(date));
-}
-
-const lookupRetryMessage = "We couldn’t check this plate right now. Please try again in a few minutes.";
-
-async function plateRequest<T>(data: Record<string, string>): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`${apiBase.replace(/\/$/, "")}/v1/public/plate/lookup`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    throw new Error(lookupRetryMessage);
-  }
-  if (!response.ok) {
-    const failure = await response.json().catch(() => null);
-    if (response.status === 404 && failure?.error === "vehicle_not_found") {
-      throw new Error("We couldn’t find a vehicle with that plate number. Check the number and try again.");
-    }
-    if (failure?.error === "invalid_plate") {
-      throw new Error("Enter a valid licence plate number and try again.");
-    }
-    if (response.status === 429) {
-      throw new Error("Please wait a minute before checking another plate.");
-    }
-    throw new Error(lookupRetryMessage);
-  }
-  return response.json().catch(() => { throw new Error(lookupRetryMessage); });
 }
 
 export default function PlateCheckSection() {
@@ -95,9 +51,9 @@ export default function PlateCheckSection() {
     setLookingUp(true);
     void track("cta_tapped", { screenName: "web_home_plate_check", ctaLabel: "Check my plate" });
     try {
-      setResult(await plateRequest<PlateResult>({ plateNumber: plate }));
+      setResult(await lookupPlate(plate));
     } catch (error) {
-      setLookupError(error instanceof Error ? error.message : "Please try again.");
+      setLookupError(errorMessage(error, "Couldn’t check your plate. Try again later."));
     } finally {
       setLookingUp(false);
     }
@@ -120,7 +76,9 @@ export default function PlateCheckSection() {
       await requestEmailLink(email, { plate: normalizePlate(plate), fullName: fullName.trim(), intent });
       setSent(true);
     } catch (error) {
-      setReminderError(errorMessage(error));
+      setReminderError(errorMessage(error, intent === "remind"
+        ? "Couldn’t send your reminder email. Try again."
+        : "Couldn’t send the link. Try again."));
     } finally { setSaving(false); }
   }
 

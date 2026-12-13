@@ -9,7 +9,8 @@ import CustomerCheckout from "./CustomerCheckout";
 import VehicleIcon from "./VehicleIcon";
 import RenewalSteps from "./RenewalSteps";
 import { readRenewalDraft, saveRenewalDraft } from "@/lib/renewal-draft";
-import { client, errorMessage, expiryStatus, loadVehicles, track, type Vehicle } from "@/lib/customer";
+import { client, expiryStatus, loadVehicles, track, type Vehicle } from "@/lib/customer";
+import { errorMessage } from "@/lib/customer-errors";
 import { customerApi, money, type Quote, type Selection } from "@/lib/customer-checkout";
 
 export default function CustomerOrders() {
@@ -29,7 +30,7 @@ export default function CustomerOrders() {
       setSelected(carId ? cars.filter((c) => c.carId === carId).flatMap((c) => c.documents.map((d) => `${c.carId}/${d.id}`)) : saved.selection.map((s) => `${s.carId}/${s.documentId}`).filter((s) => available.has(s)));
       if (validCheckoutRef(reference)) saveRenewalDraft(uid, saved.selection);
       setInitialQuote(validCheckoutRef(reference) ? undefined : saved.quote); setVehicleLoading(false);
-    }).catch((e) => { if (active) { setError(errorMessage(e)); setVehicleLoading(false); } });
+    }).catch((e) => { if (active) { setError(errorMessage(e, "Couldn’t load your vehicles. Try again.")); setVehicleLoading(false); } });
     const loaded = new Set<string>();
     const stops = ["PendingOrders", "Orders", "CompletedOrders"].map((name) => onSnapshot(query(collection(client().db, name), where("uid", "==", uid)), (snapshot) => {
       if (!active) return; const items = snapshot.docs.map((d) => ({ ...d.data(), id: d.id, collection: name }));
@@ -75,11 +76,11 @@ export default function CustomerOrders() {
       ...(approved ? {} : { errorReason: returnOrder.paymentStatus }),
     });
   }, [approved, unconfirmed, returnOrder, returnRef, user]);
-  async function action(orderId: string, action: string) { setBusy(true); setError(""); try { await customerApi("delivery/actions", { orderId, action }); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); } }
+  async function action(orderId: string, action: string) { setBusy(true); setError(""); try { await customerApi("delivery/actions", { orderId, action }); } catch (e) { setError(errorMessage(e, "Couldn’t update your order. Try again.")); } finally { setBusy(false); } }
   async function openDocument(orderId: string, objectKey: string) {
     const tab = window.open("about:blank", "_blank"); if (tab) tab.opener = null;
     try { const result = await customerApi<{ url: string }>("documents/access", { orderId, objectKey }); if (tab) tab.location.replace(result.url); else window.location.assign(result.url); }
-    catch (e) { tab?.close(); setError(errorMessage(e)); }
+    catch (e) { tab?.close(); setError(errorMessage(e, "Couldn’t open your document. Try again.")); }
   }
   return <div className={`customer-main ${tab === "renew" && selected.length ? "has-mobile-checkout" : ""}`}><div className="customer-heading"><div><span className="customer-eyebrow">Renew and track</span><h1>{tab === "renew" ? "Your papers, taken care of." : "Your renewals"}</h1>{tab === "renew" && <p>Choose what you need. Review the price. We’ll take it from there.</p>}</div><Link className="customer-secondary" href="/renew">Your vehicles</Link></div>
     <div className="customer-tabs">{[["renew", "Renew papers"], ["ongoing", `Ongoing (${ongoing.length})`], ["completed", `Delivered (${completed.length})`]].map(([id, title]) => <button key={id} className={tab === id ? "selected" : ""} onClick={() => setTab(id)}>{title}</button>)}</div>

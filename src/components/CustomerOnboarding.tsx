@@ -4,7 +4,8 @@ import { CarFront, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useCustomer } from "./CustomerProvider";
-import { BRANDS, DOCUMENTS, STATES, errorMessage, loadVehicles, lookupVehicle, saveVehicle, skipOnboarding, track, type LookupResult } from "@/lib/customer";
+import { BRANDS, DOCUMENTS, STATES, loadVehicles, lookupVehicle, saveVehicle, skipOnboarding, track, type LookupResult } from "@/lib/customer";
+import { errorMessage } from "@/lib/customer-errors";
 
 import { clearVerifiedPlate, normalizePlate, readVerifiedPlate, type PlateDraft } from "@/lib/email-link";
 
@@ -70,7 +71,7 @@ export default function CustomerOnboarding({ additional = false }: { additional?
       setCheckingPlate(false);
     }
     void resume().catch((failure) => {
-      if (active) { setError(errorMessage(failure)); setCheckingPlate(false); }
+      if (active) { setError(errorMessage(failure, "Couldn’t check this plate. Enter your vehicle details manually.")); setCheckingPlate(false); }
     });
     return () => { active = false; };
   }, [additional, uid]);
@@ -93,15 +94,15 @@ export default function CustomerOnboarding({ additional = false }: { additional?
       } else {
         router.replace("/renew");
       }
-    } catch (e) { setError(errorMessage(e)); setBusy(false); savingVehicle.current = false; }
+    } catch (e) { setError(errorMessage(e, "Couldn’t save your vehicle. Try again.")); setBusy(false); savingVehicle.current = false; }
   }
   if (checkingPlate) return <p className="customer-loading" role="status">Loading your vehicle…</p>;
-  return <div className="customer-main" style={{ maxWidth: 740 }}><div className="customer-step"><span>{additional ? "Add another vehicle" : "Build your garage"}</span><button className="customer-link" disabled={busy} onClick={async () => { try { if (!additional) await skipOnboarding(); clearVerifiedPlate(); router.replace("/renew"); } catch (e) { setError(errorMessage(e)); } }}>Skip for now</button><span>Step {visibleStep} of {totalSteps}</span></div>
+  return <div className="customer-main" style={{ maxWidth: 740 }}><div className="customer-step"><span>{additional ? "Add another vehicle" : "Build your garage"}</span><button className="customer-link" disabled={busy} onClick={async () => { try { if (!additional) await skipOnboarding(); clearVerifiedPlate(); router.replace("/renew"); } catch (e) { setError(errorMessage(e, "Couldn’t skip setup. Try again.")); } }}>Skip for now</button><span>Step {visibleStep} of {totalSteps}</span></div>
     <div className="customer-progress"><span style={{ width: `${visibleStep / totalSteps * 100}%` }} /></div><div className="customer-card">
       {step === 0 && <><CarFront size={38} className="text-gold mb-5" /><h1>{additional ? "Add your next vehicle" : `Welcome${profile?.firstName ? `, ${profile.firstName}` : ""}.`}</h1><p>Let’s add your vehicle and the documents you want AutoDrive to help you manage.</p>
         <form onSubmit={async (e) => { e.preventDefault(); if (busy) return; setBusy(true); setError(""); setLookup(null);
           try { setLookup(await lookupVehicle(plate.trim())); void track("cta_tapped", { screenName: screens[0], ctaLabel: "Look up licence plate" }); }
-          catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+          catch (e) { setError(errorMessage(e, "Couldn’t check this plate. Enter your vehicle details manually.")); } finally { setBusy(false); }
         }}><label className="customer-field"><span>Find your vehicle by licence plate</span><input required maxLength={24} value={plate} onChange={(e) => { setPlate(e.target.value.toUpperCase()); setLookup(null); }} placeholder="ABC123DE" /></label>
           <button className="customer-primary customer-full" type="submit" disabled={busy}><Search size={17} />{busy ? "Checking your plate…" : "Find my vehicle"}</button></form>
         {lookup && <div className="customer-lookup-card"><h3>{lookup.make} {lookup.model}</h3><strong>{lookup.plateNumber}</strong><p className="customer-small">Check that these details match your vehicle.</p>

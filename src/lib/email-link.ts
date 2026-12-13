@@ -1,3 +1,4 @@
+import { CustomerError } from "./customer-errors";
 import { sendSignInLinkToEmail } from "firebase/auth";
 import { client } from "./customer";
 
@@ -23,7 +24,7 @@ export function readEmailDraft(id: string | null): EmailDraft | undefined {
 
 export async function requestEmailLink(email: string, plateDraft?: PlateDraft) {
   const draft: EmailDraft = { id: crypto.randomUUID(), email: email.trim().toLowerCase(), expires: Date.now() + lifetime, plateDraft };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email) || draft.email.length > 254) throw new Error("Enter a valid email address.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email) || draft.email.length > 254) throw new CustomerError("Enter a valid email address.");
   const callback = new URL("/renew/from-plate", window.location.origin);
   callback.searchParams.set("draft", draft.id);
   try { localStorage.setItem(pendingKey, JSON.stringify(draft)); } catch { /* The callback can ask for the email again. */ }

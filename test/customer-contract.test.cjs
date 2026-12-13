@@ -1,3 +1,4 @@
+const customerErrors = require('./helpers/customer-errors.cjs')();
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -19,6 +20,7 @@ const firestore = {
 const exportsObject = {};
 vm.runInNewContext(source, { exports: exportsObject, require: (name) => {
   if (name === 'firebase/firestore') return firestore;
+  if (name === './customer-errors') return customerErrors;
   if (name === './firebase') return { getFirebaseClient: () => ({ db: {}, auth: { currentUser } }) };
   throw new Error(name);
 }, crypto: webcrypto, TextEncoder, Date, btoa, Uint8Array });

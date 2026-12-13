@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import VehicleIcon from "./VehicleIcon";
-import { errorMessage, saveRegistration, STATES, track, type Vehicle } from "@/lib/customer";
+import { saveRegistration, STATES, track, type Vehicle } from "@/lib/customer";
+import { errorMessage } from "@/lib/customer-errors";
 
 export default function RenewalRegistration({ car, disabled, onSaved, onSavingChange }: {
   car: Vehicle; disabled: boolean; onSaved: (carId: string, plate: string, state: string) => void;
@@ -19,7 +20,7 @@ export default function RenewalRegistration({ car, disabled, onSaved, onSavingCh
     {(missing || editing) && <form className="mt-4" onSubmit={async (e) => {
       e.preventDefault(); if (saving || disabled) return; setSaving(true); onSavingChange(true); setError("");
       try { await saveRegistration(car.carId, plate, state); onSaved(car.carId, plate.toUpperCase().replace(/[^A-Z0-9]/g, ""), state); setEditing(false); }
-      catch (e) { setError(errorMessage(e)); void track("error_shown", { screenName: "web_checkout", errorCode: "registration_save_failed", errorMessage: errorMessage(e) }); }
+      catch (e) { const message = errorMessage(e, "Couldn’t save your registration details. Try again."); setError(message); void track("error_shown", { screenName: "web_checkout", errorCode: "registration_save_failed", errorMessage: message }); }
       finally { setSaving(false); onSavingChange(false); }
     }}>
       {missing && <p className="customer-small">Add this vehicle’s plate number and registration state to continue.</p>}

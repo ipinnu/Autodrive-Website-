@@ -1,0 +1,62 @@
+import { CustomerError, errorMessage } from "./customer-errors";
+
+const apiBase = process.env.NEXT_PUBLIC_DELIVERY_API_BASE_URL ||
+  "https://autodrive-delivery-api.autodrive-ng-f0f.workers.dev";
+
+export type Status = "expired" | "watch" | "current" | "unknown";
+export type PlateResult = {
+  vehicle?: { make: string; model: string };
+  documents: { type: string; expiryDate: string | null; status: Status }[];
+};
+
+export const statusLabels: Record<Status, string> = {
+  expired: "Expired",
+  watch: "Expiring soon",
+  current: "Current",
+  unknown: "Expiry date not confirmed",
+};
+
+const unavailableMessage = "Plate check is unavailable. Try again later.";
+const timeoutMessage = "Plate check timed out. Try again.";
+
+export async function lookupPlate(plateNumber: string): Promise<PlateResult> {
+  const signal = AbortSignal.timeout(30_000);
+  try {
+    const response = await fetch(`${apiBase.replace(/\/$/, "")}/v1/public/plate/lookup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plateNumber }),
+      signal,
+    });
+    if (!response.ok) {
+      if (response.status === 429) throw new CustomerError("Too many checks. Wait a moment and try again.");
+      if (response.status === 408 || response.status === 504) throw new CustomerError(timeoutMessage);
+      if (response.status >= 500) throw new CustomerError(unavailableMessage);
+
+      const failure = await response.json().catch(() => null);
+      if (signal.aborted) throw new CustomerError(timeoutMessage);
+      if (response.status === 400 && failure?.error === "invalid_plate") {
+        throw new CustomerError("Enter a valid plate number.");
+      }
+      if (response.status === 404 && failure?.error === "vehicle_not_found") {
+        throw new CustomerError("No vehicle found. Double-check your plate number.");
+      }
+      if (response.status === 400 && failure?.error === "invalid_json") {
+        throw new CustomerError("Couldn’t send the plate check. Try again.");
+      }
+      throw new CustomerError("Couldn’t check your plate. Try again later.");
+    }
+
+    const result: PlateResult = await response.json();
+    if (!Array.isArray(result?.documents) || result.documents.some((document) =>
+      typeof document?.type !== "string" || !Object.hasOwn(statusLabels, document.status) ||
+      (document.expiryDate !== null && (typeof document.expiryDate !== "string" || !Number.isFinite(Date.parse(document.expiryDate))))
+    )) throw new CustomerError(unavailableMessage);
+    return result;
+  } catch (error) {
+    if (signal.aborted) throw new CustomerError(timeoutMessage);
+    if (error instanceof CustomerError) throw error;
+    const fallback = error instanceof SyntaxError ? unavailableMessage : "Couldn’t reach the plate checker. Try again.";
+    throw new CustomerError(errorMessage(error, fallback));
+  }
+}

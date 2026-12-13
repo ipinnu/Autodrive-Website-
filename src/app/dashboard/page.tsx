@@ -1,5 +1,7 @@
 "use client";
 
+import { errorMessage } from "@/lib/customer-errors";
+
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from "firebase/auth";
@@ -528,15 +530,15 @@ export default function DashboardPage() {
   async function handleLogin(email: string, password: string) {
     setLoginError("");
     if (!isFirebaseConfigured) {
-      setLoginError("Firebase browser config is missing in Vercel env vars.");
+      setLoginError("Sign-in is unavailable. Try again later.");
       return;
     }
     try {
       const client = getFirebaseClient();
       if (!client) throw new Error("Firebase is not configured");
       await signInWithEmailAndPassword(client.auth, email, password);
-    } catch {
-      setLoginError("Could not sign in. Confirm this is an admin Firebase account.");
+    } catch (error) {
+      setLoginError(errorMessage(error, "Couldn’t sign in. Try again."));
     }
   }
 

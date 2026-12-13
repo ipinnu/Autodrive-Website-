@@ -6,7 +6,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCustomer } from "./CustomerProvider";
 import { customerApi } from "@/lib/customer-checkout";
-import { client, loadVehicles, errorMessage, track, type Vehicle } from "@/lib/customer";
+import { client, loadVehicles, track, type Vehicle } from "@/lib/customer";
+import { errorMessage } from "@/lib/customer-errors";
 import { saveRenewalDraft } from "@/lib/renewal-draft";
 import VehicleIcon from "./VehicleIcon";
 
@@ -39,7 +40,7 @@ export default function WhatsAppRenewal() {
       if (!active) return;
       setDocuments(selection.documents);
       setVehicles(cars.filter((vehicle) => vehicle.type === selection.carType));
-    }).catch((failure) => { if (active) setError(errorMessage(failure)); })
+    }).catch((failure) => { if (active) setError(errorMessage(failure, "Couldn’t open this renewal. Try the latest WhatsApp link.")); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [user, retry]);
@@ -91,7 +92,7 @@ export default function WhatsAppRenewal() {
             void track("cta_tapped", { screenName: "web_whatsapp_handoff", ctaLabel: "Review renewal" });
               router.replace("/renew/orders");
             } catch (failure) {
-              setError(errorMessage(failure));
+              setError(errorMessage(failure, "Couldn’t save your selection. Try again."));
             } finally {
               setSaving(false);
             }

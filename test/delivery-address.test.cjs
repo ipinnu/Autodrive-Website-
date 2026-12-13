@@ -1,3 +1,4 @@
+const customerErrors = require('./helpers/customer-errors.cjs')();
 const { test } = require('node:test');
 const assert = require('node:assert/strict'); const fs = require('node:fs'); const vm = require('node:vm');
 const ts = require('typescript'); const React = require('react'); const { renderToStaticMarkup } = require('react-dom/server');
@@ -5,7 +6,8 @@ function compile(path) { return ts.transpileModule(fs.readFileSync(path, 'utf8')
 const component = {};
 vm.runInNewContext(compile('src/components/DeliveryAddressPicker.tsx'), { exports: component, require: (name) => {
   if (name === '@/lib/customer-checkout') return { searchAddresses: async () => [] };
-  if (name === '@/lib/customer') return { track: () => {}, errorMessage: String };
+  if (name === '@/lib/customer') return { track: () => {} };
+  if (name === '@/lib/customer-errors') return customerErrors;
   return require(name);
 } });
 const props = { addresses: [], address: null, confirmed: false, disabled: false, onSelect: () => {}, onConfirm: () => {} };
@@ -26,7 +28,7 @@ test('live address search sends the authenticated query and caches selectable re
   let request; let calls = 0; const service = {};
   vm.runInNewContext(compile('src/lib/customer-checkout.ts'), { exports: service, AbortSignal,
     fetch: async (url, options) => { calls++; request = { url, options }; return { ok: true, json: async () => [{ name: 'Allen Avenue', display_name: 'Allen Avenue, Ikeja, Lagos, Nigeria', lat: '6.60', lon: '3.35', address: { road: 'Allen Avenue', city: 'Ikeja', state: 'Lagos' } }] }; },
-    require: (name) => name === './customer' ? { client: () => ({ auth: { currentUser: { getIdToken: async () => 'test-token' } } }) } : {},
+    require: (name) => name === './customer-errors' ? customerErrors : name === './customer' ? { client: () => ({ auth: { currentUser: { getIdToken: async () => 'test-token' } } }) } : {},
   });
   const result = await service.searchAddresses('  Allen Avenue   Ikeja  ');
   assert.equal(request.url, '/api/addresses/search?q=Allen%20Avenue%20Ikeja');
@@ -52,6 +54,7 @@ test('reusing an unchanged primary address avoids rewriting the address book', a
   const service = {}; let batches = 0;
   const saved = { addressId: 'home', addressLine: '1 Allen Avenue', city: 'Ikeja', state: 'Lagos', postcode: '', formatted: '1 Allen Avenue, Ikeja, Lagos', isPrimary: true };
   vm.runInNewContext(compile('src/lib/customer-checkout.ts'), { exports: service, require: (name) => {
+    if (name === './customer-errors') return customerErrors;
     if (name === './customer') return { client: () => ({ auth: { currentUser: { uid: 'buyer' } }, db: {} }) };
     return { collection: () => ({}), getDocs: async () => ({ docs: [{ id: 'home', data: () => saved }] }), writeBatch: () => { batches++; throw new Error('Unexpected write'); } };
   } });

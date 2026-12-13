@@ -8,7 +8,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { CarFront, FileCheck2, LogOut, Truck } from "lucide-react";
 import { getFirebaseClient } from "@/lib/firebase";
-import { client, errorMessage, track, type AccountType, type BuyerProfile } from "@/lib/customer";
+import { client, track, type AccountType, type BuyerProfile } from "@/lib/customer";
+import { errorMessage } from "@/lib/customer-errors";
 import { readVerifiedPlate } from "@/lib/email-link";
 import { readCheckout, rememberCheckout } from "@/lib/checkout-recovery";
 
@@ -78,8 +79,8 @@ function CustomerSessionProvider({ children }: { children: React.ReactNode }) {
       setLoading(true);
       stopProfile = onSnapshot(doc(configured.db, "users", current.uid), (snapshot) => {
         setProfile(snapshot.exists() ? snapshot.data() as BuyerProfile : null); setLoading(false);
-      }, (error) => { setProblem(errorMessage(error)); setLoading(false); });
-    }, (error) => { setProblem(errorMessage(error)); setLoading(false); });
+      }, (error) => { setProblem(errorMessage(error, "Couldn’t load your account. Try again.")); setLoading(false); });
+    }, (error) => { setProblem(errorMessage(error, "Couldn’t load your account. Try again.")); setLoading(false); });
     return () => { stopAuth(); stopProfile?.(); };
   }, [revision]);
 

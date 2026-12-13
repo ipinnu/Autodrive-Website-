@@ -1,3 +1,4 @@
+import { CustomerError, readServiceResponse } from "./customer-errors";
 import { collection, doc, getDocs, serverTimestamp, writeBatch } from "firebase/firestore";
 import { client, track } from "./customer";
 export type Selection = { carId: string; documentId: string };
@@ -8,12 +9,10 @@ export type Address = { addressId?: string; addressLine: string; city: string; s
 export const money = (v: number) => new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(v);
 export async function customerApi<T>(path: string, body: unknown): Promise<T> {
   const user = client().auth.currentUser;
-  if (!user) throw new Error("Please sign in.");
+  if (!user) throw new CustomerError("Please sign in.");
   const token = await user.getIdToken();
   const response = await fetch(`/api/customer/${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Your request could not be completed.");
-  return result;
+  return readServiceResponse<T>(response);
 }
 export async function savedAddresses(): Promise<Address[]> {
   const { auth, db } = client();
@@ -28,16 +27,15 @@ export async function savedAddresses(): Promise<Address[]> {
 const addressSearchCache = new Map<string, { expires: number; addresses: Address[] }>();
 export async function searchAddresses(q: string, signal?: AbortSignal): Promise<Address[]> {
   const user = client().auth.currentUser;
-  if (!user) throw new Error("Please sign in to search for an address.");
+  if (!user) throw new CustomerError("Please sign in to search for an address.");
   const query = q.trim().replace(/\s+/g, " ");
-  if (query.length < 3) throw new Error("Enter a street or area and city to search.");
+  if (query.length < 3) throw new CustomerError("Enter a street or area and city to search.");
   const cached = addressSearchCache.get(query.toLowerCase());
   if (cached && cached.expires > Date.now()) return cached.addresses;
   const token = await user.getIdToken();
   const response = await fetch(`/api/addresses/search?q=${encodeURIComponent(query)}`, { headers: { Authorization: `Bearer ${token}` }, signal: signal || AbortSignal.timeout(25000) });
-  const results = await response.json();
-  if (!response.ok) throw new Error(results.message || "Address search failed.");
-  if (!Array.isArray(results)) throw new Error("Address search returned an unexpected response. Please try again.");
+  const results = await readServiceResponse<unknown>(response);
+  if (!Array.isArray(results)) throw new Error("Invalid address search response");
   const addresses = (results as Array<Record<string, unknown>>).map((r) => {
     const address = r.address as Record<string, string> || {};
     const street = `${address.house_number || ""} ${address.road || address.pedestrian || address.residential || address.neighbourhood || ""}`.trim();
@@ -50,8 +48,8 @@ export async function searchAddresses(q: string, signal?: AbortSignal): Promise<
 }
 export async function saveAddress(address: Address): Promise<Address> {
   const { auth, db } = client();
-  if (!auth.currentUser) throw new Error("Please sign in.");
-  if (!address.addressLine.trim() || !address.city.trim() || !address.state.trim()) throw new Error("Add the street, city and state for delivery.");
+  if (!auth.currentUser) throw new CustomerError("Please sign in.");
+  if (!address.addressLine.trim() || !address.city.trim() || !address.state.trim()) throw new CustomerError("Add the street, city and state for delivery.");
   const existing = await savedAddresses();
   const current = existing.find((item) => item.addressId === address.addressId);
   if (current?.isPrimary && ["addressLine", "city", "state", "postcode"].every((field) => String(current[field as keyof Address] || "").trim() === String(address[field as keyof Address] || "").trim())) {
@@ -67,11 +65,12 @@ export async function saveAddress(address: Address): Promise<Address> {
   return value;
 }
 export async function uploadEvidence(file: File, quote: Quote, carId: string, evidenceType: string): Promise<string> {
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024 || !file.size) throw new Error("Upload a JPEG, PNG or WebP image smaller than 8 MB.");
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024 || !file.size) throw new CustomerError("Upload a JPEG, PNG or WebP image smaller than 8 MB.");
   const token = await client().auth.currentUser?.getIdToken();
   const backend = process.env.NEXT_PUBLIC_DELIVERY_API_BASE_URL || "https://autodrive-delivery-api.autodrive-ng-f0f.workers.dev";
   const response = await fetch(`${backend}/v1/uploads/poc`, { method: "POST", body: file,
     headers: { Authorization: `Bearer ${token}`, "Content-Type": file.type, "X-Upload-Tx-Ref": quote.txRef, "X-Car-Id": carId, "X-Evidence-Type": evidenceType }, signal: AbortSignal.timeout(45000) });
-  const result = await response.json(); if (!response.ok) throw new Error(result.message || "Document upload failed.");
+  const result = await readServiceResponse<{ objectKey?: string }>(response);
+  if (typeof result?.objectKey !== "string" || !result.objectKey) throw new Error("Invalid upload response");
   return result.objectKey;
 }

@@ -15,6 +15,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const backend = process.env.DELIVERY_API_BASE_URL || "https://autodrive-delivery-api.autodrive-ng-f0f.workers.dev";
     const response = await fetch(backend.replace(/\/$/, "") + path, { method: "POST", cache: "no-store", redirect: "error",
       headers: { Authorization: token, "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(55000) });
+    if (!response.ok) return NextResponse.json({ message: "Please try again later." }, { status: response.status });
     return new NextResponse(response.body, { status: response.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
-  } catch { return NextResponse.json({ message: "The service could not be reached. Please check your renewal status before retrying a payment." }, { status: 503 }); }
+  } catch { return NextResponse.json({ message: "Please try again later." }, { status: 503 }); }
 }

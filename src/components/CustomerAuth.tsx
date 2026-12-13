@@ -8,7 +8,8 @@ import Link from "next/link";
 import { Building2, CheckCircle2, MailCheck, UserRound } from "lucide-react";
 import { useCustomer } from "./CustomerProvider";
 import { requestEmailLink } from "@/lib/email-link";
-import { client, errorMessage, registrationAgent, registrationData, track, validateDetails } from "@/lib/customer";
+import { client, registrationAgent, registrationData, track, validateDetails } from "@/lib/customer";
+import { errorMessage } from "@/lib/customer-errors";
 
 export function AccountTypeChoice() {
   const { accountType, chooseAccountType } = useCustomer();
@@ -31,10 +32,10 @@ function SocialSignIn({ onError, screenName }: { onError: (message: string) => v
       void track("cta_tapped", { screenName, ctaLabel: "Sign in with " + method });
     } catch (error) {
       const code = (error as { code?: string })?.code;
-      if (code === "auth/popup-closed-by-user") return;
-      const message = code === "auth/account-exists-with-different-credential"
-        ? "Sign in using the method you already use for this email."
-        : errorMessage(error);
+      if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return;
+      const message = errorMessage(error, code === "auth/unauthorized-domain" || code === "auth/operation-not-allowed"
+        ? "Try another sign-in method."
+        : "Couldn’t sign in. Try again.");
       onError(message);
       void track("error_shown", { screenName, errorCode: code || "social_sign_in_failed", errorMessage: message });
     } finally {
@@ -95,7 +96,7 @@ export function CustomerSignUp() {
         // The auth/profile guard opens verification, then the same car-onboarding stages.
       } catch (e) {
         if (created) { try { await deleteUser(created.user); } catch { /* Keep incomplete accounts recoverable through this form. */ } }
-        const message = errorMessage(e); setError(message); void track("error_shown", { screenName: "RegistrationScreen", errorMessage: message, errorCode: "signup_failed" });
+        const message = errorMessage(e, "Couldn’t complete sign-up. Try again."); setError(message); void track("error_shown", { screenName: "RegistrationScreen", errorMessage: message, errorCode: "signup_failed" });
       } finally { setBusy(false); }
     }}>
       <section className="customer-section"><h3>Your details</h3>
@@ -123,14 +124,14 @@ export function CustomerSignIn() {
     <h1>Welcome back</h1><p>Sign in with the same account you use in the AutoDrive app.</p>
     <form onSubmit={async (e) => { e.preventDefault(); if (busy) return; setBusy(true); setError("");
       try { await signInWithEmailAndPassword(client().auth, email.trim(), password.trim()); void track("cta_tapped", { screenName: "Loginscreen", ctaLabel: "Sign in" }); }
-      catch (error) { setError(errorMessage(error)); } finally { setBusy(false); }
+      catch (error) { setError(errorMessage(error, "Couldn’t sign in. Try again.")); } finally { setBusy(false); }
     }}>
       <label className="customer-field"><span>Email</span><input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
       <label className="customer-field"><span>Password</span><input required type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       <button type="button" className="customer-link customer-small mb-5" disabled={busy} onClick={async () => {
         setError(""); setNotice(""); if (!email.trim()) { setError("Enter your email first."); return; }
         setBusy(true); try { await sendPasswordResetEmail(client().auth, email.trim()); setNotice("If an account uses this email, you’ll receive a password reset link."); }
-        catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+        catch (e) { setError(errorMessage(e, "Couldn’t send the link. Try again.")); } finally { setBusy(false); }
       }}>Forgot password?</button>
       {error && <div className="customer-error" role="alert">{error}</div>}{notice && <div className="customer-notice" role="status">{notice}</div>}
       <button disabled={busy} className="customer-primary customer-full" type="submit">{busy ? "Please wait…" : "Sign in"}</button>
@@ -139,7 +140,7 @@ export function CustomerSignIn() {
         try {
           await requestEmailLink(email);
           setNotice("Check your inbox for your AutoDrive sign-in link.");
-        } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+        } catch (e) { setError(errorMessage(e, "Couldn’t send the link. Try again.")); } finally { setBusy(false); }
       }}>Email me a sign-in link</button>
     </form><div className="customer-divider">or</div><SocialSignIn onError={setError} screenName="web_signin" />
     <p className="customer-small text-center mt-5">New to AutoDrive? <Link className="customer-link" href="/renew/sign-up">Create account</Link></p>
@@ -166,7 +167,7 @@ export function CustomerVerify() {
     if (user && !user.emailVerified) {
       void sendVerificationOnce(user.uid).then(() => {
         if (mounted.current) { setNotice("Your verification link has been sent. Check your inbox and spam folder."); setCooldown(Math.max(0, 60 - Math.floor((Date.now() - Number(sessionStorage.getItem(`autodrive-verification-${user.uid}`))) / 1000))); }
-      }).catch((e) => { if (mounted.current) setError(errorMessage(e)); });
+      }).catch((e) => { if (mounted.current) setError(errorMessage(e, "Couldn’t send the link. Try again.")); });
     }
     return () => { mounted.current = false; };
   }, [user]);
@@ -180,11 +181,11 @@ export function CustomerVerify() {
         if (!current?.emailVerified) { setError("This email has not been verified yet. Open the link first, then try again."); return; }
         await setDoc(doc(client().db, "users", current.uid), { emailVerifiedAt: serverTimestamp() }, { merge: true });
         await refresh(); void track("cta_tapped", { screenName: "email_verification", ctaLabel: "Email verification completed" });
-      } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+      } catch (e) { setError(errorMessage(e, "Couldn’t verify your email. Try again.")); } finally { setBusy(false); }
     }}>{busy ? "Checking…" : "I have verified my email"}</button>
     <button className="customer-link customer-small mt-5" disabled={busy || cooldown > 0} onClick={async () => {
       if (!user) return; setBusy(true); setError(""); try { await sendVerificationOnce(user.uid, true); setCooldown(60); setNotice("A new verification link has been sent."); }
-      catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+      catch (e) { setError(errorMessage(e, "Couldn’t send the link. Try again.")); } finally { setBusy(false); }
     }}>{cooldown > 0 ? `Resend available in ${cooldown}s` : "Send another link"}</button>
   </div>;
 }

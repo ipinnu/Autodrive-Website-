@@ -2,7 +2,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, MapPin, Search, X } from "lucide-react";
 import { searchAddresses, type Address } from "@/lib/customer-checkout";
-import { errorMessage, track } from "@/lib/customer";
+import { track } from "@/lib/customer";
+import { errorMessage } from "@/lib/customer-errors";
 
 const blankAddress = (): Address => ({ addressLine: "", city: "", state: "", postcode: "", formatted: "" });
 export default function DeliveryAddressPicker({ addresses, address, confirmed, disabled, loading = false, onSelect, onConfirm, onEditingChange }: {
@@ -30,7 +31,7 @@ export default function DeliveryAddressPicker({ addresses, address, confirmed, d
         if (active) { setResults(items); setSearched(true); }
       }).catch((e) => {
         if (!active) return;
-        const message = controller.signal.aborted ? "Address search took too long. Try again or enter your address manually." : errorMessage(e);
+        const message = controller.signal.aborted ? "Try again or enter your address manually." : errorMessage(e, "Try again or enter your address manually.");
         setError(message); void track("error_shown", { screenName: "checkout_address_confirmation", errorCode: "address_search_failed", errorMessage: message });
       }).finally(() => { if (active) setSearching(false); });
     }, 500);

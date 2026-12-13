@@ -1,3 +1,4 @@
+const customerErrors = require('./helpers/customer-errors.cjs')();
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
@@ -50,9 +51,10 @@ function mount({ valid = true, accepts = true, draft = true, existing } = {}) {
       },
       'next/link': {},
       '@/lib/customer': {
-        client: () => ({ auth, db: {} }), errorMessage: (e) => e.message,
+        client: () => ({ auth, db: {} }),
         registrationAgent: async () => 'agent', registrationData: () => ({ role: 'buyer' }), track: async () => {},
       },
+      '@/lib/customer-errors': customerErrors,
       '@/lib/email-link': {
         readEmailDraft: () => draft ? saved : undefined, clearEmailDraft() {}, clearVerifiedPlate() {},
         rememberVerifiedPlate: (uid) => { events.push('remember ' + uid); return true; },

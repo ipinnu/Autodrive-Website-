@@ -1,3 +1,4 @@
+import { CustomerError, readServiceResponse } from "./customer-errors";
 import { addDoc, collection, doc, getDoc, getDocs, increment, runTransaction, serverTimestamp, setDoc, writeBatch, type DocumentData, type DocumentReference, type SetOptions } from "firebase/firestore";
 import { getFirebaseClient } from "./firebase";
 
@@ -21,7 +22,7 @@ export const STATES = ["Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bay
 
 export function client() {
   const value = getFirebaseClient();
-  if (!value) throw new Error("Account services are temporarily unavailable. Please try again shortly.");
+  if (!value) throw new CustomerError("Account services are temporarily unavailable. Please try again shortly.");
   return value;
 }
 
@@ -42,35 +43,21 @@ export async function track(event: string, properties: Record<string, unknown> =
   } catch { /* Analytics must not block account creation or vehicle saves. */ }
 }
 
-export function errorMessage(error: unknown): string {
-  const code = (error as { code?: string })?.code || "";
-  const messages: Record<string, string> = {
-    "auth/email-already-in-use": "An account already uses this email. Please sign in instead.",
-    "auth/invalid-credential": "The email or password is incorrect.", "auth/invalid-email": "Enter a valid email address.",
-    "auth/popup-closed-by-user": "Google sign-in was closed. Please try again.",
-    "auth/popup-blocked": "Your browser blocked Google sign-in. Allow the popup and try again.",
-    "auth/too-many-requests": "Too many attempts. Please wait a little before trying again.",
-    "auth/unauthorized-domain": "Google sign-in is not configured for this website yet. Please use email and password.",
-    "permission-denied": "Your account could not access this information. Please sign in again.",
-  };
-  return messages[code] || (error instanceof Error ? error.message : "Something went wrong. Please try again.");
-}
-
 export function validateDetails(fullName: string, phone: string | undefined, password?: string, confirm?: string) {
-  if (fullName.trim().length < 2) throw new Error("Enter your full name.");
+  if (fullName.trim().length < 2) throw new CustomerError("Enter your full name.");
   if (phone !== undefined) {
     const digits = phone.replace(/\D/g, "");
-    if (digits.length < 10 || digits.length > 15) throw new Error("Enter a valid phone number.");
+    if (digits.length < 10 || digits.length > 15) throw new CustomerError("Enter a valid phone number.");
   }
   if (password !== undefined && (password.length < 8 || !/[0-9]/.test(password) || !/[^A-Za-z0-9\s]/.test(password))) {
-    throw new Error("Use at least 8 characters, one number and one special character.");
+    throw new CustomerError("Use 8+ characters, a number, and a symbol.");
   }
-  if (password !== undefined && password !== confirm) throw new Error("Passwords do not match.");
+  if (password !== undefined && password !== confirm) throw new CustomerError("Passwords don’t match.");
 }
 
 export async function saveContact(fullName: string, phone: string) {
   const { auth, db } = client();
-  if (!auth.currentUser) throw new Error("Sign in first.");
+  if (!auth.currentUser) throw new CustomerError("Sign in first.");
   validateDetails(fullName, phone.trim() || undefined);
   const names = fullName.trim().split(/\s+/);
   await setDoc(doc(db, "users", auth.currentUser.uid), {
@@ -84,7 +71,7 @@ export async function registrationAgent(referral: string): Promise<string> {
   const { db } = client();
   if (referral.trim()) {
     const agent = await getDoc(doc(db, "Agents", referral.trim()));
-    if (!agent.exists() || agent.data().isverified !== true) throw new Error("Invalid or unverified agent code.");
+    if (!agent.exists() || agent.data().isverified !== true) throw new CustomerError("Invalid or unverified agent code.");
     return agent.id;
   }
   try {
@@ -105,12 +92,11 @@ export function registrationData(input: { uid: string; fullName: string; email: 
 
 export async function lookupVehicle(plateNumber: string): Promise<LookupResult> {
   const { auth } = client();
-  if (!auth.currentUser?.emailVerified) throw new Error("Verify your email before looking up a vehicle.");
+  if (!auth.currentUser?.emailVerified) throw new CustomerError("Verify your email before looking up a vehicle.");
   const token = await auth.currentUser.getIdToken();
   const response = await fetch("/api/vehicles/lookup", { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({ plateNumber }), signal: AbortSignal.timeout(30000) });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Vehicle lookup is unavailable. You can enter the details manually.");
+  const result = await readServiceResponse<{ vehicle: LookupResult }>(response);
   return result.vehicle;
 }
 
@@ -124,12 +110,12 @@ export async function saveVehicle(input: { make: string; model: string; year: nu
   documents: string[]; expiries: Record<string, string>; lookup?: LookupResult | null; onboarding: boolean; plateOnboarding?: boolean }) {
   const { auth, db } = client();
   const user = auth.currentUser;
-  if (!user?.emailVerified) throw new Error("Verify your email before saving your vehicle.");
-  if (!input.make.trim() || !input.model.trim() || input.year < 1950 || input.year > new Date().getFullYear() + 1 || !Number.isInteger(input.year)) throw new Error("Check your vehicle make, model and year.");
-  if (!["Jeep", "Salon"].includes(input.type)) throw new Error("Select your vehicle type.");
-  if (input.documents.length === 0) throw new Error("Choose at least one document to track.");
+  if (!user?.emailVerified) throw new CustomerError("Verify your email before saving your vehicle.");
+  if (!input.make.trim() || !input.model.trim() || input.year < 1950 || input.year > new Date().getFullYear() + 1 || !Number.isInteger(input.year)) throw new CustomerError("Check your vehicle make, model and year.");
+  if (!["Jeep", "Salon"].includes(input.type)) throw new CustomerError("Select your vehicle type.");
+  if (input.documents.length === 0) throw new CustomerError("Choose at least one document to track.");
   const plate = input.plate.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (input.plateOnboarding && !/^[A-Z0-9]{5,12}$/.test(plate)) throw new Error("Check the licence plate.");
+  if (input.plateOnboarding && !/^[A-Z0-9]{5,12}$/.test(plate)) throw new CustomerError("Check the licence plate.");
   const cars = collection(db, "cars", user.uid, "carDetails");
   let ref = doc(cars);
   if (input.plateOnboarding) {
@@ -150,11 +136,11 @@ export async function saveVehicle(input: { make: string; model: string; year: nu
       ...(input.lookup ? { vehicleLookupConfirmed: true, vehicleLookupConfirmedAt: now } : {}),
     });
     for (const type of input.documents) {
-      if (!DOCUMENTS.includes(type)) throw new Error("Unknown document type.");
+      if (!DOCUMENTS.includes(type)) throw new CustomerError("Unknown document type.");
       const documentRef = doc(ref, "documents", type);
       const expiration = input.expiries[type] || "Not Set";
       const parsed = expiration === "Not Set" ? null : new Date(`${expiration}T00:00:00Z`);
-      if (parsed && (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== expiration)) throw new Error("Check the expiry date for " + type);
+      if (parsed && (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== expiration)) throw new CustomerError("Check the expiry date for " + type);
       batch.set(documentRef, { type, expiration, expirationDate: expiration, isExpiringSoon: false, isExpired: false,
         createdFromOnboarding: input.onboarding, ...(input.lookup?.documents.some((item) => item.type === type && item.expiryDate === expiration) ? { source: "vehicle_lookup" } : {}) });
       for (const kind of ["before", "after"]) batch.set(doc(db, "notification_history", scheduleId(documentRef.path, kind)), {
@@ -183,7 +169,7 @@ export async function saveVehicle(input: { make: string; model: string; year: nu
 }
 
 export async function loadVehicles(uid: string): Promise<Vehicle[]> {
-  if (client().auth.currentUser?.uid !== uid) throw new Error("Sign in to view your vehicles.");
+  if (client().auth.currentUser?.uid !== uid) throw new CustomerError("Sign in to view your vehicles.");
   const snapshot = await getDocs(collection(client().db, "cars", uid, "carDetails"));
   return Promise.all(snapshot.docs.map(async (car) => {
     const documents = await getDocs(collection(car.ref, "documents"));
@@ -195,10 +181,10 @@ export async function loadVehicles(uid: string): Promise<Vehicle[]> {
 export async function addVehicleDocument(carId: string, type: string, date: string) {
   const { auth, db } = client();
   const user = auth.currentUser;
-  if (!user?.emailVerified) throw new Error("Sign in with a verified account first.");
-  if (!DOCUMENTS.includes(type)) throw new Error("Choose a document type.");
+  if (!user?.emailVerified) throw new CustomerError("Sign in with a verified account first.");
+  if (!DOCUMENTS.includes(type)) throw new CustomerError("Choose a document type.");
   if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || normalizeExpiry(date) !== date)) {
-    throw new Error("Enter a valid expiry date.");
+    throw new CustomerError("Enter a valid expiry date.");
   }
   const expiration = date || "Not Set";
   const carRef = doc(db, "cars", user.uid, "carDetails", carId);
@@ -206,8 +192,8 @@ export async function addVehicleDocument(carId: string, type: string, date: stri
   await runTransaction(db, async (transaction) => {
     const car = await transaction.get(carRef);
     const existing = await transaction.get(ref);
-    if (!car.exists()) throw new Error("This vehicle is no longer available.");
-    if (existing.exists()) throw new Error("This document already exists. Edit its expiry date instead.");
+    if (!car.exists()) throw new CustomerError("This vehicle is no longer available.");
+    if (existing.exists()) throw new CustomerError("This document already exists. Edit its expiry date instead.");
     transaction.set(ref, { type, expiration, expirationDate: expiration, isExpiringSoon: false, isExpired: false });
     for (const kind of ["before", "after"]) {
       transaction.set(doc(db, "notification_history", scheduleId(ref.path, kind)), {
@@ -220,9 +206,9 @@ export async function addVehicleDocument(carId: string, type: string, date: stri
 
 export async function saveExpiry(carId: string, documentId: string, expiration: string) {
   const { auth, db } = client();
-  if (!auth.currentUser?.emailVerified) throw new Error("Sign in with a verified account first.");
+  if (!auth.currentUser?.emailVerified) throw new CustomerError("Sign in with a verified account first.");
   const value = expiration || "Not Set";
-  if (value !== "Not Set" && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || new Date(value + "T00:00:00Z").toISOString().slice(0, 10) !== value)) throw new Error("Enter a valid expiry date.");
+  if (value !== "Not Set" && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || new Date(value + "T00:00:00Z").toISOString().slice(0, 10) !== value)) throw new CustomerError("Enter a valid expiry date.");
   const ref = doc(db, "cars", auth.currentUser.uid, "carDetails", carId, "documents", documentId);
   const batch = writeBatch(db);
   batch.set(ref, { expiration: value, expirationDate: value }, { merge: true });
@@ -236,9 +222,9 @@ export async function saveExpiry(carId: string, documentId: string, expiration: 
 export async function saveRegistration(carId: string, plateNumber: string, state: string) {
   const { auth, db } = client();
   const uid = auth.currentUser?.uid;
-  if (!uid) throw new Error("Sign in first.");
+  if (!uid) throw new CustomerError("Sign in first.");
   const plate = plateNumber.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (plate.length < 5 || plate.length > 12 || !STATES.includes(state)) throw new Error("Check your plate number and registration state.");
+  if (plate.length < 5 || plate.length > 12 || !STATES.includes(state)) throw new CustomerError("Check your plate number and registration state.");
   await setDoc(doc(db, "cars", uid, "carDetails", carId), { registration: { plateNumber: plate, state,
     profileCompletedAt: serverTimestamp() }, lastUpdated: serverTimestamp() }, { merge: true });
   void track("cta_tapped", { screenName: "vehicle_registration", ctaLabel: "Save registration details", carId });
@@ -246,7 +232,7 @@ export async function saveRegistration(carId: string, plateNumber: string, state
 
 export async function skipOnboarding() {
   const { auth, db } = client();
-  if (!auth.currentUser?.emailVerified) throw new Error("Verify your email first.");
+  if (!auth.currentUser?.emailVerified) throw new CustomerError("Verify your email first.");
   await setDoc(doc(db, "users", auth.currentUser.uid), { buyerOnboardingCompleted: true, lastUpdated: serverTimestamp() }, { merge: true });
   void track("empty_state_seen", { screenName: "buyer_dashboard", emptyStateType: "garage_skipped_onboarding" });
 }
