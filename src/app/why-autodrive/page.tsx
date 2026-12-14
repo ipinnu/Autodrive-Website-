@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import WhySection from "@/components/WhySection";
 import OurStoryInline from "@/components/OurStoryInline";
+import AgentInvite from "@/components/AgentInvite";
 import CTASection from "@/components/CTASection";
 
 export const metadata: Metadata = {
@@ -9,7 +10,13 @@ export const metadata: Metadata = {
     "Why AutoDrive is different, who it's built for, and the story behind Nigeria's first centralized car document management platform.",
 };
 
-export default function WhyAutoDrivePage() {
+export default async function WhyAutoDrivePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ agent?: string | string[] }>;
+}) {
+  const { agent } = await searchParams;
+  const code = typeof agent === "string" ? agent.trim() : "";
   return (
     <>
       <section className="section-padding bg-navy text-white text-center">
@@ -27,6 +34,7 @@ export default function WhyAutoDrivePage() {
         </div>
       </section>
 
+      {code && <AgentInvite key={code} code={code} />}
       <WhySection />
       <OurStoryInline />
       <CTASection />
