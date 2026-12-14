@@ -1,5 +1,5 @@
 import { CustomerError, readServiceResponse } from "./customer-errors";
-import { addDoc, collection, doc, getDoc, getDocFromServer, getDocs, increment, runTransaction, serverTimestamp, setDoc, writeBatch, type DocumentData, type DocumentReference, type SetOptions } from "firebase/firestore";
+import { addDoc, collection, doc, getDocFromServer, getDocs, increment, runTransaction, serverTimestamp, setDoc, writeBatch, type DocumentData, type DocumentReference, type SetOptions } from "firebase/firestore";
 import { getFirebaseClient } from "./firebase";
 
 export type AccountType = "personal" | "organization";
