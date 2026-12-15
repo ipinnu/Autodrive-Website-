@@ -60,6 +60,7 @@ function CustomerSessionProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<BuyerProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [hasLoadedAccount, setHasLoadedAccount] = useState(false);
   const [problem, setProblem] = useState("");
   const [accountType, setAccountType] = useState<AccountType>("personal");
   const [revision, setRevision] = useState(0);
@@ -76,10 +77,12 @@ function CustomerSessionProvider({ children }: { children: React.ReactNode }) {
     let stopProfile: (() => void) | undefined;
     const stopAuth = onAuthStateChanged(configured.auth, (current) => {
       stopProfile?.(); setUser(current); setProfile(null); setProblem("");
-      if (!current) { setLoading(false); return; }
+      if (!current) { setHasLoadedAccount(true); setLoading(false); return; }
       setLoading(true);
       stopProfile = onSnapshot(doc(configured.db, "users", current.uid), (snapshot) => {
-        setProfile(snapshot.exists() ? snapshot.data() as BuyerProfile : null); setLoading(false);
+        setProfile(snapshot.exists() ? snapshot.data() as BuyerProfile : null);
+        setHasLoadedAccount(true);
+        setLoading(false);
       }, (error) => { setProblem(errorMessage(error, "Couldn’t load your account. Try again.")); setLoading(false); });
     }, (error) => { setProblem(errorMessage(error, "Couldn’t load your account. Try again.")); setLoading(false); });
     return () => { stopAuth(); stopProfile?.(); };
@@ -157,6 +160,9 @@ function CustomerSessionProvider({ children }: { children: React.ReactNode }) {
     async refresh() { await client().auth.currentUser?.reload(); await client().auth.currentUser?.getIdToken(true); setRevision((n) => n + 1); },
   }), [user, profile, accountType, pathname]);
 
+  // Creating a login updates Auth before referral validation finishes.
+  // Preserve the active signup form so a rejected code can be corrected.
+  const showLoading = loading && !(pathname === "/renew/sign-up" && hasLoadedAccount);
   const ready = Boolean(user?.emailVerified && profile?.role === "buyer" && profile.buyerOnboardingCompleted);
   return <Context.Provider value={value}><div className="customer">
     <header className="customer-header"><div className="customer-header-inner">
@@ -166,7 +172,7 @@ function CustomerSessionProvider({ children }: { children: React.ReactNode }) {
       {user && <button className="customer-signout" onClick={async () => { void track("cta_tapped", { screenName: pathname, ctaLabel: "Sign out" }); await signOut(client().auth); router.replace("/renew/welcome"); }}><LogOut size={16} /><span>Sign out</span></button>}
     </div></header>
     {ready && !loading && !destination && !problem && user && <DeliveryBanner key={user.uid} uid={user.uid} pathname={pathname} />}
-    {loading || destination ? <div className="customer-loading" role="status"><span className="customer-spinner" />Loading your account…</div>
+    {showLoading || destination ? <div className="customer-loading" role="status"><span className="customer-spinner" />Loading your account…</div>
       : problem ? <div className="customer-card customer-narrow"><h1>Let’s reconnect</h1><p role="alert">{problem}</p><button className="customer-primary" onClick={() => setRevision((n) => n + 1)}>Try again</button></div>
       : user && profile && profile.role !== "buyer" ? <div className="customer-card customer-narrow"><h1>Customer renewal accounts</h1><p>You are signed in with a staff or agent account. Use a personal or organization customer account to renew your papers.</p><Link className="customer-primary" href="/dashboard">Open admin dashboard</Link></div>
       : children}
