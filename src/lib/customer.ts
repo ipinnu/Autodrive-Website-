@@ -1,5 +1,5 @@
 import { CustomerError, readServiceResponse } from "./customer-errors";
-import { addDoc, collection, doc, getDoc, getDocs, increment, runTransaction, serverTimestamp, setDoc, writeBatch, type DocumentData, type DocumentReference, type SetOptions } from "firebase/firestore";
+import { addDoc, collection, doc, getDocFromServer, getDocs, increment, runTransaction, serverTimestamp, setDoc, writeBatch, type DocumentData, type DocumentReference, type SetOptions } from "firebase/firestore";
 import { getFirebaseClient } from "./firebase";
 
 export type AccountType = "personal" | "organization";
@@ -67,19 +67,32 @@ export async function saveContact(fullName: string, phone: string) {
   void track("cta_tapped", { screenName: "web_fleet", ctaLabel: "Save account contact" });
 }
 
+export function normalizeAgentId(input: string): string {
+  const trimmed = input.trim();
+  const shortCode = /^(?:AD-?)?([0-9]{6})$/i.exec(trimmed);
+  return shortCode ? `AD-${shortCode[1]}` : trimmed;
+}
+
 export async function registrationAgent(referral: string): Promise<string> {
   const { db } = client();
-  if (referral.trim()) {
-    const agent = await getDoc(doc(db, "Agents", referral.trim()));
-    if (!agent.exists() || agent.data().isverified !== true) throw new CustomerError("Invalid or unverified agent code.");
-    return agent.id;
+  const routing = await getDocFromServer(doc(db, "management", "agentRouting"));
+  const config = routing.data();
+  const code = normalizeAgentId(referral);
+  const candidate = code || String(config?.defaultAgentId || "SKY2zKmGw1R7CuB6ND2c9XZtD4E2").trim();
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(candidate)) {
+    throw new CustomerError("Invalid or unverified agent code.");
   }
-  try {
-    const routing = await getDoc(doc(db, "management", "agentRouting"));
-    const configured = String(routing.data()?.defaultAgentId || "").trim();
-    if (configured) return configured;
-  } catch { /* Same default fallback as AgentRoutingService in the app. */ }
-  return "SKY2zKmGw1R7CuB6ND2c9XZtD4E2";
+  let id = candidate;
+  if (config?.usePermanentAgentIds === true && !/^AD-[0-9]{6}$/.test(id)) {
+    const alias = await getDocFromServer(doc(db, "agent_identities", candidate));
+    id = typeof alias.data()?.agentId === "string" ? alias.data()!.agentId : "";
+    if (!/^AD-[0-9]{6}$/.test(id)) throw new CustomerError("Invalid or unverified agent code.");
+  }
+  if (code || config?.usePermanentAgentIds === true) {
+    const agent = await getDocFromServer(doc(db, "Agents", id));
+    if (agent.data()?.isverified !== true) throw new CustomerError("Invalid or unverified agent code.");
+  }
+  return id;
 }
 
 export function registrationData(input: { uid: string; fullName: string; email: string; phone?: string; agentId: string; accountType: AccountType }) {
