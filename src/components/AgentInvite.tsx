@@ -5,6 +5,12 @@ import { useEffect, useState } from "react";
 import { getFirebaseClient } from "@/lib/firebase";
 
 const APP_URL = "https://play.google.com/store/apps/details?id=com.ipinnu.AutodriveNew";
+const approvedExperience: ReadonlyMap<string, string> = new Map([
+  [
+    "LYGsfXwVQ3a5DrFuh5Ca9yi0m7H3",
+    "With 15 years of experience in motor vehicle licensing and driver education, Oyetunji helps drivers navigate the paperwork with confidence and get back to their day.",
+  ],
+]);
 
 type PublicAgent = {
   name: string;
@@ -53,7 +59,9 @@ export default function AgentInvite({ code }: { code: string }) {
           name: data.name.trim(),
           photoUrl: typeof data.photoUrl === "string" ? data.photoUrl : undefined,
           credentials: typeof data.credentials === "string" ? data.credentials.trim() : undefined,
-          experience: typeof data.experience === "string" ? data.experience.trim() : undefined,
+          experience:
+            (typeof data.experience === "string" ? data.experience.trim() : "") ||
+            approvedExperience.get(code),
         });
       } catch {
         if (!cancelled) setProfile(null);
