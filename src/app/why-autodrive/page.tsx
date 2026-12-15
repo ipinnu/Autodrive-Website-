@@ -17,24 +17,25 @@ export default async function WhyAutoDrivePage({
 }) {
   const { agent } = await searchParams;
   const code = typeof agent === "string" ? agent.trim() : "";
+  const WhyHeading = code ? "h2" : "h1";
   return (
     <>
+      {code && <AgentInvite key={code} code={code} />}
       <section className="section-padding bg-navy text-white text-center">
         <div className="container-wide max-w-3xl">
           <p className="text-gold font-semibold tracking-widest uppercase text-sm mb-4">
             The Full Picture
           </p>
-          <h1 className="font-lora text-4xl md:text-6xl font-bold leading-tight mb-6">
+          <WhyHeading className="font-lora text-4xl md:text-6xl font-bold leading-tight mb-6">
             Why AutoDrive{" "}
             <span className="text-gold">And Why It Matters</span>
-          </h1>
+          </WhyHeading>
           <p className="text-white/70 text-xl leading-relaxed">
             Every Nigerian driver knows the frustration: the endless queues, the expired papers, and the unreliable agents. AutoDrive exists because two people who lived that frustration decided to fix it. Here is what makes us different.
           </p>
         </div>
       </section>
 
-      {code && <AgentInvite key={code} code={code} />}
       <WhySection />
       <OurStoryInline />
       <CTASection />
