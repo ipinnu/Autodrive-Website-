@@ -8,7 +8,8 @@ import Link from "next/link";
 import { Building2, CheckCircle2, MailCheck, UserRound } from "lucide-react";
 import { useCustomer } from "./CustomerProvider";
 import { requestEmailLink } from "@/lib/email-link";
-import { client, registrationAgent, registrationData, track, validateDetails } from "@/lib/customer";
+import { readReferralVisit } from "@/lib/agent-referral-visit";
+import { client, normalizeAgentId, registrationAgent, registrationData, track, validateDetails } from "@/lib/customer";
 import { errorMessage } from "@/lib/customer-errors";
 
 export function AccountTypeChoice() {
@@ -73,6 +74,11 @@ export function CustomerSignUp() {
   const [password, setPassword] = useState(""); const [confirm, setConfirm] = useState(""); const [referral, setReferral] = useState("");
   const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [showPassword, setShowPassword] = useState(false);
   useEffect(() => { if (user) { setName((v) => v || user.displayName || ""); setEmail(user.email || ""); } }, [user]);
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("agent");
+    const candidate = code || readReferralVisit()?.code;
+    if (candidate) setReferral(normalizeAgentId(candidate));
+  }, []);
   const isCompleting = Boolean(user);
   return <div className="customer-card customer-narrow">
     <Link className="customer-link customer-small" href="/renew/welcome">← Back</Link>
@@ -87,11 +93,17 @@ export function CustomerSignUp() {
         const account = user || (created = await createUserWithEmailAndPassword(configured.auth, email.trim(), password.trim())).user;
         const agentId = profile?.agentId || await registrationAgent(referral);
         const data = registrationData({ uid: account.uid, fullName: name, email: account.email || email, agentId, accountType });
+        const visit = readReferralVisit();
+        const agentReferral = !profile?.agentId && referral.trim() ? {
+          agentId, source: "web",
+          ...(visit?.code === normalizeAgentId(referral) ? {visitId: visit.visitId} : {}),
+        } : null;
         await setDoc(doc(configured.db, "users", account.uid), profile ? {
           firstName: data.firstName, lastName: data.lastName, fullName: data.fullName,
           email: data.email,
           ...(!profile.agentId ? { agentId } : {}), ...(!profile.accountType ? { accountType } : {}),
-        } : data, { merge: Boolean(profile) });
+          ...(agentReferral ? {agentReferral} : {}),
+        } : {...data, ...(agentReferral ? {agentReferral} : {})}, { merge: Boolean(profile) });
         void track("cta_tapped", { screenName: "RegistrationScreen", ctaLabel: "Create account", accountType });
         // The auth/profile guard opens verification, then the same car-onboarding stages.
       } catch (e) {

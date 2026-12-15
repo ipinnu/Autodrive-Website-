@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { CarFront, FileCheck2, LogOut, Truck } from "lucide-react";
+import { logReferralVisit, readReferralVisit } from "@/lib/agent-referral-visit";
 import { getFirebaseClient } from "@/lib/firebase";
 import { client, track, type AccountType, type BuyerProfile } from "@/lib/customer";
 import { errorMessage } from "@/lib/customer-errors";
@@ -83,6 +84,27 @@ function CustomerSessionProvider({ children }: { children: React.ReactNode }) {
     }, (error) => { setProblem(errorMessage(error, "Couldn’t load your account. Try again.")); setLoading(false); });
     return () => { stopAuth(); stopProfile?.(); };
   }, [revision]);
+
+  const referralVisitId = profile?.agentReferral?.visitId;
+  const webReferral = profile?.agentReferral?.source === "web";
+  useEffect(() => {
+    if (!user || !webReferral) return;
+    const key = `autodrive-referral-synced-${user.uid}`;
+    async function syncReferral(account: User) {
+      try {
+        if (sessionStorage.getItem(key)) return;
+      } catch { /* Private browsing may limit storage. */ }
+      const token = await account.getIdToken();
+      const visit = readReferralVisit();
+      if (visit && visit.visitId === referralVisitId) await logReferralVisit("view", visit);
+      const response = await fetch("/api/customer/referrals/signup", {
+        method: "POST", keepalive: true, body: "{}",
+        headers: {Authorization: `Bearer ${token}`, "Content-Type": "application/json"},
+      });
+      if (response.ok) sessionStorage.setItem(key, "1");
+    }
+    void syncReferral(user).catch(() => {});
+  }, [user, webReferral, referralVisitId, pathname]);
 
   const destination = loading || problem ? null : !user
     ? ((publicPaths.includes(pathname) || pathname === "/renew/whatsapp") ? null : "/renew/welcome")
