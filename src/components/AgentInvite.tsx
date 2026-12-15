@@ -2,6 +2,8 @@
 
 import { doc, getDocFromServer } from "firebase/firestore";
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { logReferralVisit, startReferralVisit, type AgentReferralVisit } from "@/lib/agent-referral-visit";
 import { getFirebaseClient } from "@/lib/firebase";
 
 const APP_URL = "https://play.google.com/store/apps/details?id=com.ipinnu.AutodriveNew";
@@ -35,6 +37,14 @@ export default function AgentInvite({ code }: { code: string }) {
   const lookupId = shortCode ? `AD-${shortCode[1]}` : code;
   const [profile, setProfile] = useState<PublicAgent | null | undefined>(undefined);
   const [copyStatus, setCopyStatus] = useState("");
+  const [visit, setVisit] = useState<AgentReferralVisit | null>(null);
+  const referralCode = profile ? (profile.agentId ?? lookupId) : "";
+  useEffect(() => {
+    if (!referralCode) return;
+    const current = startReferralVisit(referralCode);
+    setVisit(current);
+    void logReferralVisit("view", current);
+  }, [referralCode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,7 +96,7 @@ export default function AgentInvite({ code }: { code: string }) {
   }
 
   return (
-    <section aria-label="Agent invite" className="container-wide max-w-3xl py-8 sm:py-12">
+    <section aria-label="Agent invite" className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
       <div className="rounded-2xl border border-navy/10 bg-white p-5 shadow-sm sm:p-8">
         {profile === undefined ? (
           <p role="status">Looking up your agent…</p>
@@ -100,7 +110,7 @@ export default function AgentInvite({ code }: { code: string }) {
               <p className="min-w-0 break-words text-xl font-semibold text-navy">{profile.name}</p>
             </div>
             {(profile.credentials || profile.experience) && (
-              <dl className="mt-5 grid gap-3 text-sm">
+              <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
                 {profile.credentials && <div><dt className="font-semibold text-navy">Credentials</dt><dd className="break-words">{profile.credentials}</dd></div>}
                 {profile.experience && <div><dt className="font-semibold text-navy">Experience</dt><dd className="break-words">{profile.experience}</dd></div>}
               </dl>
@@ -110,13 +120,19 @@ export default function AgentInvite({ code }: { code: string }) {
           </>
         )}
         <p className="my-5 text-sm">The app is the easiest way to sign up, renew your vehicle documents, and track your requests.</p>
-        <div className="flex flex-wrap gap-3">
-          <a href={APP_URL} className="rounded-lg bg-navy px-4 py-3 font-semibold text-white hover:bg-navy/90">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          <a href={APP_URL} onClick={() => { if (visit) void logReferralVisit("store", visit); }} className="rounded-lg bg-navy px-4 py-3 text-center font-semibold text-white hover:bg-navy/90">
             Get the AutoDrive app
           </a>
           {profile && (
+            <Link href={`/renew/sign-up?agent=${encodeURIComponent(referralCode)}`}
+              className="rounded-lg border border-navy/20 px-4 py-3 text-center font-semibold text-navy hover:bg-navy/5">
+              Sign up on the website
+            </Link>
+          )}
+          {profile && (
             <button type="button" onClick={copyAgentCode}
-              className="rounded-lg border border-navy/20 px-4 py-3 font-semibold text-navy hover:bg-navy/5">
+              className="rounded-lg border border-navy/20 px-4 py-3 text-center font-semibold text-navy hover:bg-navy/5">
               Copy agent code
             </button>
           )}

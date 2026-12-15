@@ -4,7 +4,8 @@ import { getFirebaseClient } from "./firebase";
 
 export type AccountType = "personal" | "organization";
 export type BuyerProfile = { uid: string; firstName: string; lastName: string; fullName: string; email: string;
-  phone: string; phoneNumber: string; role: string; agentId: string; buyerOnboardingCompleted: boolean; accountType?: AccountType };
+  phone: string; phoneNumber: string; role: string; agentId: string; buyerOnboardingCompleted: boolean; accountType?: AccountType;
+  agentReferral?: { agentId: string; source: "web" | "mobile"; visitId?: string } };
 export type VehicleDocument = { type: string; expiryDate: string };
 export type LookupResult = { plateNumber: string; make: string; model: string; appVehicleType: "Jeep" | "Salon"; documents: VehicleDocument[] };
 export type Vehicle = { carId: string; name: string; make: string; model: string; year: number; type: string;
