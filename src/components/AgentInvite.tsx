@@ -2,6 +2,7 @@
 
 import { ArrowUpRight, BadgeCheck, Copy, UserRound } from "lucide-react";
 import { doc, getDocFromServer } from "firebase/firestore";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getFirebaseClient } from "@/lib/firebase";
 
@@ -43,7 +44,14 @@ function InvitePhoto({ photoUrl, name }: { photoUrl?: string; name: string }) {
   );
 }
 
-export default function AgentInvite({ code }: { code: string }) {
+export default function AgentInvite() {
+  const params = useSearchParams();
+  const agents = params.getAll("agent");
+  const code = agents.length === 1 ? agents[0].trim() : "";
+  return code ? <AgentInviteCard key={code} code={code} /> : null;
+}
+
+function AgentInviteCard({ code }: { code: string }) {
   const [profile, setProfile] = useState<PublicAgent | null | undefined>(undefined);
   const [copyStatus, setCopyStatus] = useState("");
 
@@ -100,9 +108,9 @@ export default function AgentInvite({ code }: { code: string }) {
               <BadgeCheck aria-hidden="true" className="shrink-0 text-[#806520]" size={20} />
               Verified AutoDrive agent
             </p>
-            <h1 className="break-words font-lora text-3xl font-bold leading-[1.12] tracking-tight text-navy sm:text-4xl lg:text-5xl">
+            <h2 className="break-words font-lora text-3xl font-bold leading-[1.12] tracking-tight text-navy sm:text-4xl lg:text-5xl">
               {profile.name}
-            </h1>
+            </h2>
             <div aria-hidden="true" className="my-4 h-1 w-10 rounded-full bg-gold sm:my-5" />
             {profile.experience && (
               <p className="break-words text-base leading-relaxed text-navy/85 sm:text-lg">{profile.experience}</p>
@@ -139,7 +147,7 @@ export default function AgentInvite({ code }: { code: string }) {
         </article>
       ) : (
         <div className="mx-auto max-w-3xl rounded-2xl border border-navy/10 bg-white p-5 sm:p-8">
-          <h1 className="font-lora text-2xl font-bold text-navy">Your AutoDrive invite</h1>
+          <h2 className="font-lora text-2xl font-bold text-navy">Your AutoDrive invite</h2>
           <p className="mt-3 text-navy/80" role="status">
             {profile === undefined
               ? "Looking up your agent…"
