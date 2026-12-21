@@ -16,6 +16,7 @@ const approvedExperience: ReadonlyMap<string, string> = new Map([
 
 type PublicAgent = {
   name: string;
+  agentId?: string;
   photoUrl?: string;
   credentials?: string;
   experience?: string;
@@ -52,6 +53,8 @@ export default function AgentInvite() {
 }
 
 function AgentInviteCard({ code }: { code: string }) {
+  const shortCode = /^(?:AD-?)?([0-9]{6})$/i.exec(code);
+  const lookupId = shortCode ? `AD-${shortCode[1]}` : code;
   const [profile, setProfile] = useState<PublicAgent | null | undefined>(undefined);
   const [copyStatus, setCopyStatus] = useState("");
 
@@ -60,12 +63,20 @@ function AgentInviteCard({ code }: { code: string }) {
     async function loadAgent() {
       try {
         const firebase = getFirebaseClient();
-        if (!firebase || !/^[A-Za-z0-9_-]{1,128}$/.test(code)) {
+        if (!firebase || !/^[A-Za-z0-9_-]{1,128}$/.test(lookupId)) {
           if (!cancelled) setProfile(null);
           return;
         }
-        const record = await getDocFromServer(doc(firebase.db, "public_agent_profiles", code));
-        const data = record.data();
+        const record = await getDocFromServer(doc(firebase.db, "public_agent_profiles", lookupId));
+        let data = record.data();
+        const canonicalId = data?.agentId;
+        if (typeof canonicalId === "string" && /^AD-[0-9]{6}$/.test(canonicalId) &&
+            canonicalId !== lookupId) {
+          const canonical = await getDocFromServer(
+            doc(firebase.db, "public_agent_profiles", canonicalId),
+          );
+          data = canonical.data();
+        }
         if (cancelled) return;
         if (typeof data?.name !== "string" || !data.name.trim()) {
           setProfile(null);
@@ -73,11 +84,13 @@ function AgentInviteCard({ code }: { code: string }) {
         }
         setProfile({
           name: data.name.trim(),
+          agentId: typeof data.agentId === "string" && /^AD-[0-9]{6}$/.test(data.agentId)
+            ? data.agentId : undefined,
           photoUrl: typeof data.photoUrl === "string" ? data.photoUrl : undefined,
           credentials: typeof data.credentials === "string" ? data.credentials.trim() : undefined,
           experience:
             (typeof data.experience === "string" ? data.experience.trim() : "") ||
-            approvedExperience.get(code),
+            approvedExperience.get(lookupId),
         });
       } catch {
         if (!cancelled) setProfile(null);
@@ -85,11 +98,11 @@ function AgentInviteCard({ code }: { code: string }) {
     }
     void loadAgent();
     return () => { cancelled = true; };
-  }, [code]);
+  }, [lookupId]);
 
   async function copyAgentCode() {
     try {
-      await navigator.clipboard.writeText(code);
+      await navigator.clipboard.writeText(profile?.agentId ?? lookupId);
       setCopyStatus("Agent code copied.");
     } catch {
       setCopyStatus("Copy is unavailable. Select the Agent ID above to copy it.");
@@ -125,7 +138,7 @@ function AgentInviteCard({ code }: { code: string }) {
               <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-navy">Agent ID</p>
-                  <p className="select-all break-all font-mono text-sm text-navy">{code}</p>
+                  <p className="select-all break-all font-mono text-sm text-navy">{profile.agentId ?? lookupId}</p>
                 </div>
                 <button
                   type="button"
