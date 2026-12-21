@@ -4,6 +4,8 @@ import { ArrowUpRight, BadgeCheck, Copy, UserRound } from "lucide-react";
 import { doc, getDocFromServer } from "firebase/firestore";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { logReferralVisit, startReferralVisit, type AgentReferralVisit } from "@/lib/agent-referral-visit";
 import { getFirebaseClient } from "@/lib/firebase";
 
 const APP_URL = "https://play.google.com/store/apps/details?id=com.ipinnu.AutodriveNew";
@@ -57,6 +59,14 @@ function AgentInviteCard({ code }: { code: string }) {
   const lookupId = shortCode ? `AD-${shortCode[1]}` : code;
   const [profile, setProfile] = useState<PublicAgent | null | undefined>(undefined);
   const [copyStatus, setCopyStatus] = useState("");
+  const [visit, setVisit] = useState<AgentReferralVisit | null>(null);
+  const referralCode = profile ? (profile.agentId ?? lookupId) : "";
+  useEffect(() => {
+    if (!referralCode) return;
+    const current = startReferralVisit(referralCode);
+    setVisit(current);
+    void logReferralVisit("view", current);
+  }, [referralCode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -151,11 +161,20 @@ function AgentInviteCard({ code }: { code: string }) {
               </div>
               <p role="status" className={copyStatus ? "mt-2 text-sm text-navy" : "sr-only"}>{copyStatus}</p>
             </div>
-            <a href={APP_URL} className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-navy px-5 py-3 text-center font-semibold text-white hover:bg-navy/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy sm:w-auto">
+            <a
+              href={APP_URL}
+              onClick={() => { if (visit) void logReferralVisit("store", visit); }}
+              className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-navy px-5 py-3 text-center font-semibold text-white hover:bg-navy/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy sm:w-auto">
               Get the AutoDrive app
               <ArrowUpRight aria-hidden="true" size={18} />
             </a>
             <p className="mt-2 text-sm text-navy/75">Enter your agent code when you sign up.</p>
+            <Link
+              href={`/renew/sign-up?agent=${encodeURIComponent(referralCode)}`}
+              className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-navy/20 px-4 text-sm font-semibold text-navy hover:bg-navy/5"
+            >
+              Sign up on the website
+            </Link>
           </div>
         </article>
       ) : (
