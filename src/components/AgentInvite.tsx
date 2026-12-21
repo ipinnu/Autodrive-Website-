@@ -1,12 +1,20 @@
 "use client";
 
+import { ArrowUpRight, BadgeCheck, Copy, UserRound } from "lucide-react";
 import { doc, getDocFromServer } from "firebase/firestore";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { logReferralVisit, startReferralVisit, type AgentReferralVisit } from "@/lib/agent-referral-visit";
 import { getFirebaseClient } from "@/lib/firebase";
 
 const APP_URL = "https://play.google.com/store/apps/details?id=com.ipinnu.AutodriveNew";
+const approvedExperience: ReadonlyMap<string, string> = new Map([
+  [
+    "LYGsfXwVQ3a5DrFuh5Ca9yi0m7H3",
+    "With 15 years of experience in motor vehicle licensing and driver education, Oyetunji helps drivers navigate the paperwork with confidence and get back to their day.",
+  ],
+]);
 
 type PublicAgent = {
   name: string;
@@ -18,21 +26,35 @@ type PublicAgent = {
 
 function InvitePhoto({ photoUrl, name }: { photoUrl?: string; name: string }) {
   const [failed, setFailed] = useState(false);
-  const initials = name.trim().split(/\s+/).slice(0, 2)
-    .map((word) => Array.from(word)[0]).join("").toUpperCase();
-
   return (
-    <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-full bg-navy text-xl font-semibold text-white">
+    <div className="relative grid aspect-[5/3] w-full place-items-center overflow-hidden rounded-2xl border border-navy/10 bg-[#e9edf4] sm:aspect-[3/4]">
       {photoUrl?.startsWith("https://") && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element -- Approved photos can come from different HTTPS hosts.
-        <img src={photoUrl} alt="" referrerPolicy="no-referrer"
-          className="h-full w-full object-cover" onError={() => setFailed(true)} />
-      ) : <span aria-hidden="true">{initials}</span>}
+        <img
+          src={photoUrl}
+          alt={`Portrait of ${name}`}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 h-full w-full object-cover object-[center_30%]"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <div className="grid justify-items-center gap-2 px-4 text-center text-navy/75">
+          <UserRound aria-hidden="true" size={40} strokeWidth={1.4} />
+          <span className="text-sm font-semibold">Photo unavailable</span>
+        </div>
+      )}
     </div>
   );
 }
 
-export default function AgentInvite({ code }: { code: string }) {
+export default function AgentInvite() {
+  const params = useSearchParams();
+  const agents = params.getAll("agent");
+  const code = agents.length === 1 ? agents[0].trim() : "";
+  return code ? <AgentInviteCard key={code} code={code} /> : null;
+}
+
+function AgentInviteCard({ code }: { code: string }) {
   const shortCode = /^(?:AD-?)?([0-9]{6})$/i.exec(code);
   const lookupId = shortCode ? `AD-${shortCode[1]}` : code;
   const [profile, setProfile] = useState<PublicAgent | null | undefined>(undefined);
@@ -76,7 +98,9 @@ export default function AgentInvite({ code }: { code: string }) {
             ? data.agentId : undefined,
           photoUrl: typeof data.photoUrl === "string" ? data.photoUrl : undefined,
           credentials: typeof data.credentials === "string" ? data.credentials.trim() : undefined,
-          experience: typeof data.experience === "string" ? data.experience.trim() : undefined,
+          experience:
+            (typeof data.experience === "string" ? data.experience.trim() : "") ||
+            approvedExperience.get(lookupId),
         });
       } catch {
         if (!cancelled) setProfile(null);
@@ -96,49 +120,78 @@ export default function AgentInvite({ code }: { code: string }) {
   }
 
   return (
-    <section aria-label="Agent invite" className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
-      <div className="rounded-2xl border border-navy/10 bg-white p-5 shadow-sm sm:p-8">
-        {profile === undefined ? (
-          <p role="status">Looking up your agent…</p>
-        ) : profile === null ? (
-          <p role="status">This agent preview is unavailable. You can still get AutoDrive and enter an agent code when you sign up.</p>
-        ) : (
-          <>
-            <h2 className="mb-4 font-lora text-2xl font-bold text-navy">Meet your agent</h2>
-            <div className="flex items-center gap-4">
-              <InvitePhoto photoUrl={profile.photoUrl} name={profile.name} />
-              <p className="min-w-0 break-words text-xl font-semibold text-navy">{profile.name}</p>
-            </div>
-            {(profile.credentials || profile.experience) && (
-              <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
-                {profile.credentials && <div><dt className="font-semibold text-navy">Credentials</dt><dd className="break-words">{profile.credentials}</dd></div>}
-                {profile.experience && <div><dt className="font-semibold text-navy">Experience</dt><dd className="break-words">{profile.experience}</dd></div>}
+    <section aria-label="Agent invite" className="bg-[#f1f4fa] px-4 py-6 sm:px-6 sm:py-12 lg:py-16">
+      {profile ? (
+        <article className="mx-auto grid max-w-5xl gap-5 rounded-3xl border border-navy/10 bg-white p-4 shadow-sm sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] sm:gap-8 sm:p-6 lg:gap-12 lg:p-8">
+          <div className="min-w-0">
+            <InvitePhoto key={profile.photoUrl} photoUrl={profile.photoUrl} name={profile.name} />
+          </div>
+          <div className="min-w-0 self-center px-1 pb-2 sm:px-0 sm:pb-0">
+            <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-navy">
+              <BadgeCheck aria-hidden="true" className="shrink-0 text-[#806520]" size={20} />
+              Verified AutoDrive agent
+            </p>
+            <h2 className="break-words font-lora text-3xl font-bold leading-[1.12] tracking-tight text-navy sm:text-4xl lg:text-5xl">
+              {profile.name}
+            </h2>
+            <div aria-hidden="true" className="my-4 h-1 w-10 rounded-full bg-gold sm:my-5" />
+            {profile.experience && (
+              <p className="break-words text-base leading-relaxed text-navy/85 sm:text-lg">{profile.experience}</p>
+            )}
+            {profile.credentials && (
+              <dl className="mt-4 text-sm">
+                <dt className="font-semibold text-navy">Credentials</dt>
+                <dd className="mt-1 break-words text-navy/85">{profile.credentials}</dd>
               </dl>
             )}
-            <p className="mt-5 text-sm font-semibold text-navy">Agent ID</p>
-            <p className="select-all break-all font-mono text-sm text-navy">{profile.agentId ?? lookupId}</p>
-          </>
-        )}
-        <p className="my-5 text-sm">The app is the easiest way to sign up, renew your vehicle documents, and track your requests.</p>
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-          <a href={APP_URL} onClick={() => { if (visit) void logReferralVisit("store", visit); }} className="rounded-lg bg-navy px-4 py-3 text-center font-semibold text-white hover:bg-navy/90">
-            Get the AutoDrive app
-          </a>
-          {profile && (
-            <Link href={`/renew/sign-up?agent=${encodeURIComponent(referralCode)}`}
-              className="rounded-lg border border-navy/20 px-4 py-3 text-center font-semibold text-navy hover:bg-navy/5">
+            <div className="mt-6 rounded-2xl border border-navy/10 bg-[#f6f8fc] p-3 sm:p-4">
+              <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-navy">Agent ID</p>
+                  <p className="select-all break-all font-mono text-sm text-navy">{profile.agentId ?? lookupId}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={copyAgentCode}
+                  className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-navy/20 bg-white px-3 text-sm font-semibold text-navy hover:bg-navy/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy"
+                >
+                  <Copy aria-hidden="true" size={16} />
+                  Copy agent code
+                </button>
+              </div>
+              <p role="status" className={copyStatus ? "mt-2 text-sm text-navy" : "sr-only"}>{copyStatus}</p>
+            </div>
+            <a
+              href={APP_URL}
+              onClick={() => { if (visit) void logReferralVisit("store", visit); }}
+              className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-navy px-5 py-3 text-center font-semibold text-white hover:bg-navy/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy sm:w-auto">
+              Get the AutoDrive app
+              <ArrowUpRight aria-hidden="true" size={18} />
+            </a>
+            <p className="mt-2 text-sm text-navy/75">Enter your agent code when you sign up.</p>
+            <Link
+              href={`/renew/sign-up?agent=${encodeURIComponent(referralCode)}`}
+              className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-navy/20 px-4 text-sm font-semibold text-navy hover:bg-navy/5"
+            >
               Sign up on the website
             </Link>
-          )}
-          {profile && (
-            <button type="button" onClick={copyAgentCode}
-              className="rounded-lg border border-navy/20 px-4 py-3 text-center font-semibold text-navy hover:bg-navy/5">
-              Copy agent code
-            </button>
+          </div>
+        </article>
+      ) : (
+        <div className="mx-auto max-w-3xl rounded-2xl border border-navy/10 bg-white p-5 sm:p-8">
+          <h2 className="font-lora text-2xl font-bold text-navy">Your AutoDrive invite</h2>
+          <p className="mt-3 text-navy/80" role="status">
+            {profile === undefined
+              ? "Looking up your agent…"
+              : "This agent preview is unavailable. You can still get AutoDrive and enter an agent code when you sign up."}
+          </p>
+          {profile === null && (
+            <a href={APP_URL} className="mt-4 inline-flex min-h-12 items-center rounded-xl bg-navy px-5 py-3 font-semibold text-white hover:bg-navy/90">
+              Get the AutoDrive app
+            </a>
           )}
         </div>
-        {profile && <p role="status" className="mt-3 text-sm">{copyStatus}</p>}
-      </div>
+      )}
     </section>
   );
 }
