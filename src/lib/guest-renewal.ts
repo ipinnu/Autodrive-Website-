@@ -5,16 +5,21 @@ import { client, DOCUMENTS, registrationAgent, registrationData, STATES } from "
 import { saveRenewalDraft } from "./renewal-draft";
 
 export type GuestVehicle = { plate: string; make: string; model: string };
-export type GuestRenewal = GuestVehicle & {
-  fullName: string; year: number | null; type: "Jeep" | "Salon"; state: string; documents: string[];
+export type GuestSelection = GuestVehicle & {
+  year: number | null; type: "Jeep" | "Salon"; state: string; documents: string[];
 };
 
+export type GuestRenewal = GuestSelection & { fullName: string };
+
 const key = "autodrive-guest-renewal-vehicle";
+const draftKey = "autodrive-guest-checkout";
+const lifetime = 3_600_000;
 const validPlate = /^[A-Z0-9]{5,12}$/;
 
 export function saveGuestVehicle(vehicle: GuestVehicle) {
   try {
-    sessionStorage.setItem(key, JSON.stringify({ vehicle, expires: Date.now() + 3_600_000 }));
+    sessionStorage.setItem(key, JSON.stringify({ vehicle, expires: Date.now() + lifetime }));
+    sessionStorage.removeItem(draftKey);
     return true;
   } catch { return false; }
 }
@@ -30,7 +35,7 @@ export function readGuestVehicle(): GuestVehicle | null {
   return null;
 }
 
-export function validateGuestSelection(draft: Omit<GuestRenewal, "fullName">) {
+export function validateGuestSelection(draft: GuestSelection) {
   if (!validPlate.test(draft.plate) || draft.make.length > 60 || draft.model.length > 60 ||
     (draft.year !== null && (!Number.isInteger(draft.year) || draft.year < 1950 || draft.year > new Date().getFullYear() + 1)) ||
     !["Salon", "Jeep"].includes(draft.type) || !STATES.includes(draft.state)) {
@@ -41,6 +46,25 @@ export function validateGuestSelection(draft: Omit<GuestRenewal, "fullName">) {
     draft.documents.some((item) => !DOCUMENTS.includes(item))) {
     throw new CustomerError("Choose the papers you want to renew.");
   }
+}
+
+export function saveGuestSelection(draft: GuestSelection) {
+  validateGuestSelection(draft);
+  try {
+    sessionStorage.setItem(draftKey, JSON.stringify({ draft, expires: Date.now() + lifetime }));
+  } catch {
+    throw new CustomerError("Allow browser storage to keep your renewal details for checkout.");
+  }
+}
+
+export function readGuestSelection(): GuestSelection | null {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(draftKey) || "null");
+    if (!stored || stored.expires <= Date.now()) return null;
+    const draft = stored.draft as GuestSelection;
+    validateGuestSelection(draft);
+    return draft;
+  } catch { return null; }
 }
 
 export function validateGuestRenewal(draft: GuestRenewal) {

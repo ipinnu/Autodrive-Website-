@@ -51,8 +51,9 @@ function DeliveryBanner({ uid, pathname }: { uid: string; pathname: string }) {
 
 export default function CustomerProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  // The public plate entry clears any saved session before loading account data.
-  if (pathname === "/renew/from-plate" || pathname === "/renew/start") return <>{children}</>;
+  if (pathname === "/renew/from-plate" || pathname === "/renew/start" || pathname === "/renew/checkout/guest") {
+    return <>{children}</>;
+  }
   return <CustomerSessionProvider>{children}</CustomerSessionProvider>;
 }
 
