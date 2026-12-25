@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { saveGuestVehicle } from "@/lib/guest-renewal";
 import { ArrowRight, Bell, MailCheck, Search } from "lucide-react";
 import { normalizePlate, requestEmailLink, type PlateIntent } from "@/lib/email-link";
 import { track, validateDetails } from "@/lib/customer";
 import { errorMessage } from "@/lib/customer-errors";
-import { lookupPlate, statusLabels, type PlateResult, type Status } from "@/lib/plate-lookup";
+import { lookupPlate, PlateLookupUnavailable, statusLabels, type PlateResult, type Status } from "@/lib/plate-lookup";
 import VehicleIcon from "./VehicleIcon";
 
 const statusStyles: Record<Status, string> = {
@@ -22,6 +24,8 @@ function formatDate(date: string) {
 }
 
 export default function PlateCheckSection() {
+  const router = useRouter();
+  const [lookupUnavailable, setLookupUnavailable] = useState(false);
   const [plate, setPlate] = useState("");
   const [result, setResult] = useState<PlateResult | null>(null);
   const [lookupError, setLookupError] = useState("");
@@ -43,20 +47,43 @@ export default function PlateCheckSection() {
     if (lookingUp || saving) return;
     setResult(null);
     setLookupError("");
+    setLookupUnavailable(false);
     setReminderError("");
     setIntent(undefined);
     setSent(false);
     setFullName("");
     setEmail("");
+    const normalized = normalizePlate(plate);
+    if (!/^[A-Z0-9]{5,12}$/.test(normalized)) {
+      setLookupError("Enter a valid plate number.");
+      return;
+    }
     setLookingUp(true);
     void track("cta_tapped", { screenName: "web_home_plate_check", ctaLabel: "Check my plate" });
     try {
-      setResult(await lookupPlate(plate));
+      setResult(await lookupPlate(normalized));
     } catch (error) {
-      setLookupError(errorMessage(error, "Couldn’t check your plate. Try again later."));
+      setLookupUnavailable(error instanceof PlateLookupUnavailable);
+      setLookupError(error instanceof PlateLookupUnavailable
+        ? "The plate service is temporarily unavailable. You can continue with this plate."
+        : errorMessage(error, "Couldn’t check your plate. Try again later."));
     } finally {
       setLookingUp(false);
     }
+  }
+
+  function beginRenewal() {
+    const saved = saveGuestVehicle({
+      plate: normalizePlate(plate),
+      make: result?.vehicle?.make ?? "",
+      model: result?.vehicle?.model ?? "",
+    });
+    if (!saved) {
+      setLookupError("This browser couldn’t keep your plate for the next step. Allow browser storage and try again.");
+      return;
+    }
+    void track("cta_tapped", { screenName: "web_home_plate_check", ctaLabel: "Renew these papers" });
+    router.push("/renew/start");
   }
 
   function chooseIntent(next: PlateIntent) {
@@ -104,7 +131,7 @@ export default function PlateCheckSection() {
             <label htmlFor="home-plate-number" className="min-w-0 flex-1 text-sm font-semibold text-navy">
               Licence plate number
               <input id="home-plate-number" className={`mt-2 ${fieldStyle}`} value={plate}
-                onChange={(event) => { setPlate(event.target.value.toUpperCase()); setResult(null); setLookupError(""); }}
+                onChange={(event) => { setPlate(event.target.value.toUpperCase()); setResult(null); setLookupError(""); setLookupUnavailable(false); }}
                 placeholder="ABC123DE" autoCapitalize="characters" autoComplete="off" spellCheck={false}
                 maxLength={24} required disabled={lookingUp || saving} />
             </label>
@@ -114,6 +141,10 @@ export default function PlateCheckSection() {
           </form>
           {lookingUp && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-navy/75"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-gold motion-safe:animate-pulse" />Looking up your vehicle papers…</p>}
           {lookupError && <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">{lookupError}</p>}
+
+          {lookupUnavailable && <button type="button" className={`mt-3 ${buttonStyle}`} onClick={beginRenewal}>
+            Continue with this plate <ArrowRight size={17} aria-hidden="true" />
+          </button>}
 
           {result && <div className="mt-7 border-t border-[#e6d9be] pt-6">
             {result.vehicle && (
@@ -164,7 +195,7 @@ export default function PlateCheckSection() {
                 <Bell size={17} aria-hidden="true" /> Remind me when it’s due
               </button>}
               <button type="button" className={remindFirst ? "min-h-12 rounded-xl border border-navy px-5 font-semibold text-navy" : buttonStyle}
-                disabled={saving} onClick={() => chooseIntent("renew")}>
+                disabled={saving} onClick={beginRenewal}>
                 Renew these papers <ArrowRight size={17} className="ml-1 inline" aria-hidden="true" />
               </button>
             </div>}

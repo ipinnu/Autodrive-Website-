@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { browserSessionPersistence, isSignInWithEmailLink, setPersistence, signInWithEmailLink, signOut, type User } from "firebase/auth";
 import { doc, runTransaction } from "firebase/firestore";
 import Link from "next/link";
-import { client, registrationAgent, registrationData, track } from "@/lib/customer";
+import { saveVerifiedGuestRenewal } from "@/lib/guest-renewal";
 import { CustomerError, errorMessage } from "@/lib/customer-errors";
+import { client, registrationAgent, registrationData, track } from "@/lib/customer";
 import { clearEmailDraft, clearVerifiedPlate, readEmailDraft, rememberVerifiedPlate, requestEmailLink } from "@/lib/email-link";
 
 export default function PlateAccountPage() {
@@ -15,11 +16,14 @@ export default function PlateAccountPage() {
   const [sent, setSent] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [shouldResend, setShouldResend] = useState(false);
+  const [guest, setGuest] = useState(false);
   const draftId = useRef<string | null>(null);
   const provenUser = useRef<User | null>(null);
 
   useEffect(() => {
-    draftId.current = new URLSearchParams(window.location.search).get("draft");
+    const params = new URLSearchParams(window.location.search);
+    draftId.current = params.get("draft");
+    setGuest(params.has("guest"));
     setEmail(readEmailDraft(draftId.current)?.email || "");
     try { setInvalid(!isSignInWithEmailLink(client().auth, window.location.href)); }
     catch { setInvalid(true); }
@@ -29,7 +33,8 @@ export default function PlateAccountPage() {
     const { auth, db } = client();
     const enteredEmail = email.trim().toLowerCase();
     const pending = readEmailDraft(draftId.current);
-    const draft = pending?.email === enteredEmail ? pending.plateDraft : undefined;
+    const matching = pending?.email === enteredEmail ? pending : undefined;
+    const draft = matching?.plateDraft;
     let user = provenUser.current;
     if (!user) {
       const link = window.location.href;
@@ -44,6 +49,16 @@ export default function PlateAccountPage() {
     }
     if (!user.emailVerified || user.email?.toLowerCase() !== enteredEmail || auth.currentUser?.uid !== user.uid) {
       throw new CustomerError("Confirm the email address you used to request the link.");
+    }
+    if (matching?.guestRenewal) {
+      await saveVerifiedGuestRenewal(user, matching.guestRenewal);
+      clearEmailDraft(draftId.current);
+      window.location.replace("/renew/orders");
+      return;
+    }
+    if (guest) {
+      window.location.replace("/renew/start");
+      return;
     }
     const ref = doc(db, "users", user.uid);
     const authenticated = user;
@@ -73,7 +88,8 @@ export default function PlateAccountPage() {
     try {
       if (resend) {
         const previous = readEmailDraft(draftId.current);
-        await requestEmailLink(email, previous?.email === email.trim().toLowerCase() ? previous.plateDraft : undefined);
+        const sameEmail = previous?.email === email.trim().toLowerCase();
+        await requestEmailLink(email, sameEmail ? previous.plateDraft : undefined, sameEmail ? previous.guestRenewal : undefined);
         setSent(true);
       } else {
         await complete();
@@ -90,7 +106,7 @@ export default function PlateAccountPage() {
   }
 
   return <div className="customer"><main className="customer-card customer-narrow">
-    <h1>{sent ? "Check your inbox" : "Sign in with your email"}</h1>
+    <h1>{sent ? "Check your inbox" : guest ? "Verify your contact" : "Sign in with your email"}</h1>
     {sent ? <p role="status">Open the new sign-in link we sent to your email.</p> : <>
       {!invalid && <p>Confirm the email address you used to request this link.</p>}
       <form onSubmit={(event) => { event.preventDefault(); void submit(invalid); }}>

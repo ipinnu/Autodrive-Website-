@@ -1,10 +1,11 @@
 import { CustomerError } from "./customer-errors";
 import { sendSignInLinkToEmail } from "firebase/auth";
 import { client } from "./customer";
+import type { GuestRenewal } from "./guest-renewal";
 
 export type PlateIntent = "renew" | "remind";
 export type PlateDraft = { plate: string; fullName: string; intent: PlateIntent };
-type EmailDraft = { id: string; email: string; expires: number; plateDraft?: PlateDraft };
+type EmailDraft = { id: string; email: string; expires: number; plateDraft?: PlateDraft; guestRenewal?: GuestRenewal };
 const pendingKey = "autodrive-email-link";
 const continuationKey = "autodrive-verified-plate";
 const lifetime = 60 * 60 * 1000;
@@ -22,12 +23,17 @@ export function readEmailDraft(id: string | null): EmailDraft | undefined {
   } catch { /* Email confirmation still works without local storage. */ }
 }
 
-export async function requestEmailLink(email: string, plateDraft?: PlateDraft) {
-  const draft: EmailDraft = { id: crypto.randomUUID(), email: email.trim().toLowerCase(), expires: Date.now() + lifetime, plateDraft };
+export async function requestEmailLink(email: string, plateDraft?: PlateDraft, guestRenewal?: GuestRenewal) {
+  const draft: EmailDraft = { id: crypto.randomUUID(), email: email.trim().toLowerCase(), expires: Date.now() + lifetime, plateDraft, guestRenewal };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email) || draft.email.length > 254) throw new CustomerError("Enter a valid email address.");
   const callback = new URL("/renew/from-plate", window.location.origin);
   callback.searchParams.set("draft", draft.id);
-  try { localStorage.setItem(pendingKey, JSON.stringify(draft)); } catch { /* The callback can ask for the email again. */ }
+  if (guestRenewal) callback.searchParams.set("guest", "1");
+  try { localStorage.setItem(pendingKey, JSON.stringify(draft)); }
+  catch {
+    if (guestRenewal) throw new CustomerError("This browser can’t save your renewal for verification. Allow browser storage and try again.");
+    // Regular sign-in can ask for the email again.
+  }
   try {
     await sendSignInLinkToEmail(client().auth, draft.email, { url: callback.href, handleCodeInApp: true });
   } catch (error) {

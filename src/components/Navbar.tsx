@@ -97,7 +97,7 @@ export default function Navbar() {
 
           {/* CTA + hamburger */}
           <div className="flex items-center gap-3 flex-shrink-0">
-            <Link href="/renew" className="inline-flex items-center gap-2 rounded-full bg-navy px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-navy">
+            <Link href="/#plate-check" className="inline-flex items-center gap-2 rounded-full bg-navy px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-navy">
               Renew now <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
             <a
@@ -140,7 +140,7 @@ export default function Navbar() {
                   {link.label}
                 </Link>
               ))}
-              <Link href="/renew" onClick={() => setMenuOpen(false)} className="mt-5 inline-flex items-center justify-center gap-2 rounded-full bg-navy px-6 py-4 text-lg font-bold text-white">
+              <Link href="/#plate-check" onClick={() => setMenuOpen(false)} className="mt-5 inline-flex items-center justify-center gap-2 rounded-full bg-navy px-6 py-4 text-lg font-bold text-white">
                 Renew now <ArrowRight className="h-5 w-5" aria-hidden="true" />
               </Link>
               <a

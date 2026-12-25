@@ -16,6 +16,8 @@ export const statusLabels: Record<Status, string> = {
   unknown: "Expiry date not confirmed",
 };
 
+export class PlateLookupUnavailable extends CustomerError {}
+
 const unavailableMessage = "Plate check is unavailable. Try again later.";
 const timeoutMessage = "Plate check timed out. Try again.";
 
@@ -30,11 +32,11 @@ export async function lookupPlate(plateNumber: string): Promise<PlateResult> {
     });
     if (!response.ok) {
       if (response.status === 429) throw new CustomerError("Too many checks. Wait a moment and try again.");
-      if (response.status === 408 || response.status === 504) throw new CustomerError(timeoutMessage);
-      if (response.status >= 500) throw new CustomerError(unavailableMessage);
+      if (response.status === 408 || response.status === 504) throw new PlateLookupUnavailable(timeoutMessage);
+      if (response.status >= 500) throw new PlateLookupUnavailable(unavailableMessage);
 
       const failure = await response.json().catch(() => null);
-      if (signal.aborted) throw new CustomerError(timeoutMessage);
+      if (signal.aborted) throw new PlateLookupUnavailable(timeoutMessage);
       if (response.status === 400 && failure?.error === "invalid_plate") {
         throw new CustomerError("Enter a valid plate number.");
       }
@@ -48,15 +50,16 @@ export async function lookupPlate(plateNumber: string): Promise<PlateResult> {
     }
 
     const result: PlateResult = await response.json();
-    if (!Array.isArray(result?.documents) || result.documents.some((document) =>
+    if ((result?.vehicle && (typeof result.vehicle.make !== "string" || typeof result.vehicle.model !== "string")) ||
+      !Array.isArray(result?.documents) || result.documents.some((document) =>
       typeof document?.type !== "string" || !Object.hasOwn(statusLabels, document.status) ||
       (document.expiryDate !== null && (typeof document.expiryDate !== "string" || !Number.isFinite(Date.parse(document.expiryDate))))
-    )) throw new CustomerError(unavailableMessage);
+    )) throw new PlateLookupUnavailable(unavailableMessage);
     return result;
   } catch (error) {
-    if (signal.aborted) throw new CustomerError(timeoutMessage);
+    if (signal.aborted) throw new PlateLookupUnavailable(timeoutMessage);
     if (error instanceof CustomerError) throw error;
     const fallback = error instanceof SyntaxError ? unavailableMessage : "Couldn’t reach the plate checker. Try again.";
-    throw new CustomerError(errorMessage(error, fallback));
+    throw new PlateLookupUnavailable(errorMessage(error, fallback));
   }
 }

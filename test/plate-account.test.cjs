@@ -55,6 +55,7 @@ function mount({ valid = true, accepts = true, draft = true, existing } = {}) {
         registrationAgent: async () => 'agent', registrationData: () => ({ role: 'buyer' }), track: async () => {},
       },
       '@/lib/customer-errors': customerErrors,
+      '@/lib/guest-renewal': {},
       '@/lib/email-link': {
         readEmailDraft: () => draft ? saved : undefined, clearEmailDraft() {}, clearVerifiedPlate() {},
         rememberVerifiedPlate: (uid) => { events.push('remember ' + uid); return true; },

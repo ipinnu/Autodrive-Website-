@@ -111,7 +111,7 @@ export default function HeroSection() {
 
             <div className="flex flex-col sm:flex-row gap-4 mb-10">
               <Link
-                href="/renew"
+                href="/#plate-check"
                 className="inline-flex items-center justify-center gap-2 bg-navy hover:bg-[#204583] text-white font-semibold px-7 py-4 rounded-xl transition-colors shadow-lg shadow-navy/20"
               >
                 Renew now
