@@ -57,7 +57,7 @@ export default function PlateAccountPage() {
       return;
     }
     if (guest) {
-      window.location.replace("/renew/start");
+      window.location.replace("/renew/checkout/guest");
       return;
     }
     const ref = doc(db, "users", user.uid);

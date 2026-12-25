@@ -8,18 +8,20 @@ const { outputText } = ts.transpileModule(readFileSync('src/app/renew/from-plate
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 });
 
-function mount({ valid = true, accepts = true, draft = true, existing } = {}) {
+function mount({ valid = true, accepts = true, draft = true, existing, guest = false } = {}) {
   const events = [];
   const states = [], refs = [];
   let stateIndex = 0, refIndex = 0, form, initialized = false;
-  const saved = { email: 'customer@example.test', plateDraft: { plate: 'ABC123DE', fullName: 'Test Customer', intent: 'renew' } };
+  const saved = guest
+    ? { email: 'customer@example.test', guestRenewal: { plate: 'ABC123DE', documents: ['Vehicle License'] } }
+    : { email: 'customer@example.test', plateDraft: { plate: 'ABC123DE', fullName: 'Test Customer', intent: 'renew' } };
   const auth = { currentUser: { uid: 'previous-user' }, authStateReady: async () => {} };
   const user = { uid: 'verified-user', email: saved.email, emailVerified: true };
   const exports = {};
   const element = (tag, props) => { if (tag === 'form') form = props; };
   runInNewContext(outputText, {
     exports, URLSearchParams,
-    window: { history: { replaceState() {} }, location: { href: 'https://example.test/renew/from-plate', search: '?draft=abc', replace: (url) => events.push(url) } },
+    window: { history: { replaceState() {} }, location: { href: 'https://example.test/renew/from-plate', search: guest ? '?draft=abc&guest=1' : '?draft=abc', replace: (url) => events.push(url) } },
     require: (name) => ({
       react: {
         useEffect: (effect) => { if (!initialized) { initialized = true; effect(); } },
@@ -55,7 +57,14 @@ function mount({ valid = true, accepts = true, draft = true, existing } = {}) {
         registrationAgent: async () => 'agent', registrationData: () => ({ role: 'buyer' }), track: async () => {},
       },
       '@/lib/customer-errors': customerErrors,
-      '@/lib/guest-renewal': {},
+      '@/lib/guest-renewal': {
+        saveVerifiedGuestRenewal: async (verified, selection) => {
+          assert.equal(verified.uid, auth.currentUser?.uid);
+          assert.equal(verified.emailVerified, true);
+          assert.equal(selection.fullName, undefined);
+          events.push('save ' + selection.plate);
+        },
+      },
       '@/lib/email-link': {
         readEmailDraft: () => draft ? saved : undefined, clearEmailDraft() {}, clearVerifiedPlate() {},
         rememberVerifiedPlate: (uid) => { events.push('remember ' + uid); return true; },
@@ -98,4 +107,14 @@ test('a bare callback URL just offers an email link', async () => {
   const { events, submit } = mount({ valid: false, draft: false });
   await submit('customer@example.test');
   assert.deepEqual(events, ['send link']);
+});
+
+test('email fallback resumes the guest renewal only after Firebase verifies the email', async () => {
+  const valid = mount({ guest: true });
+  await valid.submit();
+  assert.deepEqual(valid.events, ['sign out', 'verify link', 'save ABC123DE', '/renew/orders']);
+
+  const expired = mount({ guest: true, accepts: false });
+  await expired.submit();
+  assert.deepEqual(expired.events, ['sign out', 'verify link']);
 });

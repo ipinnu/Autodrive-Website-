@@ -9,7 +9,7 @@ export type GuestSelection = GuestVehicle & {
   year: number | null; type: "Jeep" | "Salon"; state: string; documents: string[];
 };
 
-export type GuestRenewal = GuestSelection & { fullName: string };
+export type GuestRenewal = GuestSelection & { fullName?: string };
 
 const key = "autodrive-guest-renewal-vehicle";
 const draftKey = "autodrive-guest-checkout";
@@ -69,7 +69,7 @@ export function readGuestSelection(): GuestSelection | null {
 
 export function validateGuestRenewal(draft: GuestRenewal) {
   validateGuestSelection(draft);
-  if (draft.fullName.trim().length < 2 || draft.fullName.length > 120) {
+  if (draft.fullName !== undefined && (draft.fullName.trim().length < 2 || draft.fullName.length > 120)) {
     throw new CustomerError("Enter your full name.");
   }
 }
@@ -87,7 +87,8 @@ export async function saveVerifiedGuestRenewal(user: User, draft: GuestRenewal) 
   const vehicle = storedCars.docs[0]?.ref || doc(cars, `guest-plate-${draft.plate}`);
   const agentId = await registrationAgent("");
   const contact = registrationData({
-    uid: user.uid, fullName: draft.fullName, email: user.email, agentId, accountType: "personal",
+    uid: user.uid, fullName: draft.fullName ?? (user.displayName?.trim().slice(0, 120) || "Guest customer"),
+    email: user.email, agentId, accountType: "personal",
   });
   const selection = await runTransaction(db, async (transaction) => {
     const [person, car] = await Promise.all([transaction.get(profile), transaction.get(vehicle)]);
