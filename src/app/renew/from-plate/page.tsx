@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { browserSessionPersistence, isSignInWithEmailLink, setPersistence, signInWithEmailLink, signOut, type User } from "firebase/auth";
 import { doc, runTransaction } from "firebase/firestore";
 import Link from "next/link";
+import { rememberVerifiedGuestPayment } from "@/lib/guest-payment-draft";
 import { saveVerifiedGuestRenewal } from "@/lib/guest-renewal";
 import { CustomerError, errorMessage } from "@/lib/customer-errors";
 import { client, registrationAgent, registrationData, track } from "@/lib/customer";
@@ -53,7 +54,10 @@ export default function PlateAccountPage() {
     if (matching?.guestRenewal) {
       await saveVerifiedGuestRenewal(user, matching.guestRenewal);
       clearEmailDraft(draftId.current);
-      window.location.replace("/renew/orders");
+      if (matching.guestRenewal.paymentDraftId) {
+        rememberVerifiedGuestPayment(user.uid, matching.guestRenewal.paymentDraftId);
+        window.location.replace("/renew/checkout");
+      } else window.location.replace("/renew/orders");
       return;
     }
     if (guest) {

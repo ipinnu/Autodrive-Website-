@@ -51,7 +51,7 @@ function DeliveryBanner({ uid, pathname }: { uid: string; pathname: string }) {
 
 export default function CustomerProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  if (pathname === "/renew/from-plate" || pathname === "/renew/start" || pathname === "/renew/checkout/guest") {
+  if (pathname === "/renew/from-plate" || pathname === "/renew/start" || pathname === "/renew/checkout/guest" || pathname === "/renew/whatsapp/payment") {
     return <>{children}</>;
   }
   return <CustomerSessionProvider>{children}</CustomerSessionProvider>;

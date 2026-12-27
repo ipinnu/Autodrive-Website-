@@ -8,12 +8,12 @@ const { outputText } = ts.transpileModule(readFileSync('src/app/renew/from-plate
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 });
 
-function mount({ valid = true, accepts = true, draft = true, existing, guest = false } = {}) {
+function mount({ valid = true, accepts = true, draft = true, existing, guest = false, paymentDraftId } = {}) {
   const events = [];
   const states = [], refs = [];
   let stateIndex = 0, refIndex = 0, form, initialized = false;
   const saved = guest
-    ? { email: 'customer@example.test', guestRenewal: { plate: 'ABC123DE', documents: ['Vehicle License'] } }
+    ? { email: 'customer@example.test', guestRenewal: { plate: 'ABC123DE', documents: ['Vehicle License'], paymentDraftId } }
     : { email: 'customer@example.test', plateDraft: { plate: 'ABC123DE', fullName: 'Test Customer', intent: 'renew' } };
   const auth = { currentUser: { uid: 'previous-user' }, authStateReady: async () => {} };
   const user = { uid: 'verified-user', email: saved.email, emailVerified: true };
@@ -57,6 +57,7 @@ function mount({ valid = true, accepts = true, draft = true, existing, guest = f
         registrationAgent: async () => 'agent', registrationData: () => ({ role: 'buyer' }), track: async () => {},
       },
       '@/lib/customer-errors': customerErrors,
+      '@/lib/guest-payment-draft': { rememberVerifiedGuestPayment: (uid, draft) => events.push('payment ' + uid + ' ' + draft) },
       '@/lib/guest-renewal': {
         saveVerifiedGuestRenewal: async (verified, selection) => {
           assert.equal(verified.uid, auth.currentUser?.uid);
@@ -117,4 +118,10 @@ test('email fallback resumes the guest renewal only after Firebase verifies the 
   const expired = mount({ guest: true, accepts: false });
   await expired.submit();
   assert.deepEqual(expired.events, ['sign out', 'verify link']);
+});
+
+test('website fallback restores delivery details at verified payment checkout', async () => {
+  const { events, submit } = mount({ guest: true, paymentDraftId: 'prepared-checkout' });
+  await submit();
+  assert.deepEqual(events, ['sign out', 'verify link', 'save ABC123DE', 'payment verified-user prepared-checkout', '/renew/checkout']);
 });

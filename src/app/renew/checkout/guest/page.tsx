@@ -1,22 +1,161 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, Mail } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Mail, MessageCircle } from "lucide-react";
 import GuestRenewalHeader from "@/components/GuestRenewalHeader";
-import { errorMessage } from "@/lib/customer-errors";
+import { money } from "@/lib/customer-checkout";
+import { CustomerError, errorMessage } from "@/lib/customer-errors";
 import { requestEmailLink } from "@/lib/email-link";
+import { saveGuestPaymentDetails, type GuestPaymentDetails } from "@/lib/guest-payment-draft";
 import { readGuestSelection, type GuestSelection } from "@/lib/guest-renewal";
+
+type Handoff = { checkoutId: string; browserKey: string; whatsappUrl: string; status: "waiting" | "expired" | "verified" };
+type Price = {
+  lines: { paper: string; documentAmount: number }[];
+  documentSubtotal: number;
+  serviceFees: number;
+  subtotal: number;
+  deliveryFee: number | null;
+  earliestDeliveryDate: string;
+  uploads: { type: string; label: string }[];
+};
+const handoffKey = "autodrive-whatsapp-checkout";
+const paperLabel = (paper: string) => paper === "Vehicle License" ? "Vehicle Licence" : paper === "poc" ? "Proof of ownership" : paper;
+const emptyDetails: GuestPaymentDetails = { address: { addressLine: "", city: "", state: "Lagos", postcode: "", formatted: "" }, date: "", files: {} };
+
+async function pilot<T>(action: string, payload: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/renewal-pilot/${action}`, {
+    method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload), signal,
+  });
+  const value = await response.json().catch(() => null);
+  if (!response.ok || !value) throw new CustomerError(value?.message || "Couldn’t update checkout. Try again.");
+  return value as T;
+}
+
+function saveHandoff(selection: GuestSelection, handoff?: Handoff) {
+  try {
+    if (handoff) sessionStorage.setItem(handoffKey, JSON.stringify({ selection, handoff }));
+    else sessionStorage.removeItem(handoffKey);
+  } catch { /* The current view retains the handoff. */ }
+}
+
+function openChat(url: string) {
+  const target = new URL(url);
+  if (target.protocol !== "https:" || target.hostname !== "wa.me" || !/^\/\d{8,15}$/.test(target.pathname)) {
+    throw new CustomerError("WhatsApp is unavailable. You can continue on the website.");
+  }
+  window.location.assign(target.href);
+}
 
 export default function GuestCheckout() {
   const [selection, setSelection] = useState<GuestSelection | null>();
-  const [method, setMethod] = useState<"whatsapp" | "email">("whatsapp");
+  const [price, setPrice] = useState<Price>();
+  const [priceError, setPriceError] = useState(false);
+  const [priceAttempt, setPriceAttempt] = useState(0);
+  const [handoff, setHandoff] = useState<Handoff>();
+  const [mode, setMode] = useState<"whatsapp" | "website" | "email" | "sent">("whatsapp");
+  const [details, setDetails] = useState(emptyDetails);
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
+  const paymentId = useRef<string>();
 
-  useEffect(() => setSelection(readGuestSelection()), []);
+  useEffect(() => {
+    const saved = readGuestSelection();
+    setSelection(saved);
+    if (!saved) return;
+    try {
+      const value = JSON.parse(sessionStorage.getItem(handoffKey) || "null");
+      if (JSON.stringify(value?.selection) === JSON.stringify(saved)) setHandoff(value.handoff as Handoff);
+    } catch { /* A new handoff can be created. */ }
+  }, []);
+
+  useEffect(() => {
+    if (!selection) return;
+    const controller = new AbortController();
+    setPriceError(false);
+    void pilot<Price>("price", { type: selection.type, documents: selection.documents }, controller.signal)
+      .then((result) => { setPrice(result); setDetails((current) => ({ ...current, date: current.date || result.earliestDeliveryDate })); })
+      .catch(() => { if (!controller.signal.aborted) setPriceError(true); });
+    return () => controller.abort();
+  }, [selection, priceAttempt]);
+
+  useEffect(() => {
+    if (!selection || !handoff || handoff.status !== "waiting" || mode !== "whatsapp") return;
+    const controller = new AbortController();
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const result = await pilot<Pick<Handoff, "status"> & Partial<Pick<Handoff, "whatsappUrl">>>("status", {
+          checkoutId: handoff.checkoutId, browserKey: handoff.browserKey,
+        }, controller.signal);
+        if (result.status !== "waiting" && !controller.signal.aborted) {
+          const next = { ...handoff, ...result };
+          setHandoff(next);
+          saveHandoff(selection, next);
+        }
+      } catch { /* Keep the handoff available while the status service reconnects. */ }
+    };
+    const timer = window.setInterval(() => void check(), 5000);
+    document.addEventListener("visibilitychange", check);
+    void check();
+    return () => { controller.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", check); };
+  }, [handoff, mode, selection]);
+
+  async function verifyWhatsApp() {
+    if (!selection || busy) return;
+    if (handoff?.status === "verified") { openChat(handoff.whatsappUrl); return; }
+    setBusy(true);
+    setError("");
+    try {
+      if (handoff?.status === "waiting") {
+        const current = await pilot<Pick<Handoff, "status"> & Partial<Pick<Handoff, "whatsappUrl">>>("status", {
+          checkoutId: handoff.checkoutId, browserKey: handoff.browserKey,
+        });
+        if (current.status !== "expired") {
+          const next = { ...handoff, ...current };
+          setHandoff(next);
+          saveHandoff(selection, next);
+          openChat(next.whatsappUrl);
+          return;
+        }
+      }
+      const saved = await pilot<Handoff>("start", {
+        vehicle: selection, ...(handoff ? { checkoutId: handoff.checkoutId, browserKey: handoff.browserKey } : {}),
+      });
+      setHandoff(saved);
+      saveHandoff(selection, saved);
+      openChat(saved.whatsappUrl);
+    } catch (failure) { setError(errorMessage(failure, "Couldn’t open WhatsApp. Try again.")); }
+    finally { setBusy(false); }
+  }
+
+  async function continueOnWebsite() {
+    if (!selection || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (handoff) {
+        await pilot("cancel", { checkoutId: handoff.checkoutId, browserKey: handoff.browserKey });
+        setHandoff(undefined);
+        saveHandoff(selection);
+      }
+      setMode("website");
+    } catch (failure) { setError(errorMessage(failure, "Couldn’t switch checkout. Try again.")); }
+    finally { setBusy(false); }
+  }
+
+  function collectPaymentDetails(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!price || price.uploads.some((slot) => !details.files[slot.type])) {
+      setError("Add all required document copies to continue.");
+      return;
+    }
+    setError("");
+    setMode("email");
+  }
 
   async function verifyEmail(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -24,55 +163,104 @@ export default function GuestCheckout() {
     setError("");
     setBusy(true);
     try {
-      await requestEmailLink(email, undefined, selection);
-      setSent(true);
-    } catch (failure) {
-      setError(errorMessage(failure, "Couldn’t send the verification link. Try again."));
-    } finally { setBusy(false); }
+      const id = paymentId.current ?? crypto.randomUUID();
+      paymentId.current = id;
+      try { await saveGuestPaymentDetails(id, details); }
+      catch { throw new CustomerError("Allow browser storage to keep your delivery details and uploads."); }
+      await requestEmailLink(email, undefined, { ...selection, paymentDraftId: id });
+      setMode("sent");
+    } catch (failure) { setError(errorMessage(failure, "Couldn’t send the verification link. Try again.")); }
+    finally { setBusy(false); }
   }
+
+  const changeAddress = (field: "addressLine" | "city", value: string) => setDetails((current) => ({
+    ...current,
+    address: { ...current.address, [field]: value },
+  }));
 
   return <div className="customer">
     <GuestRenewalHeader />
     <main className="customer-main">
       <Link className="customer-back" href="/renew/start"><ArrowLeft size={16} aria-hidden="true" /> Back to your papers</Link>
       <div className="customer-card customer-narrow mt-0">
-        <h1>Checkout</h1>
+        <h1>Review price</h1>
         {selection === undefined ? <p role="status">Loading your renewal…</p>
           : !selection ? <><p>Choose the papers you want to renew to continue.</p><Link className="customer-primary" href="/renew/start">Choose your papers</Link></>
           : <>
             <p><strong>Licence plate</strong> {selection.plate}</p>
-            <ul className="mb-5 list-disc pl-5 text-sm">
-              {selection.documents.map((paper) => <li key={paper}>{paper === "Vehicle License" ? "Vehicle Licence" : paper}</li>)}
+            <ul className="customer-price-lines" aria-label="Selected papers">
+              {selection.documents.map((paper) => {
+                const line = price?.lines.find((entry) => entry.paper === paper);
+                return <li key={paper}><span>{paperLabel(paper)}</span>{line && <strong>{money(line.documentAmount)}</strong>}</li>;
+              })}
             </ul>
-            <section className="customer-section" aria-labelledby="guest-contact-heading">
-              <h2 id="guest-contact-heading">Verify your contact</h2>
-              {method === "whatsapp" ? <>
-                <label className="customer-field">
-                  <span>WhatsApp phone number</span>
-                  <input type="tel" autoComplete="tel" inputMode="tel" placeholder="0801 234 5678" disabled
-                    aria-describedby="guest-phone-help" />
-                </label>
-                <p id="guest-phone-help" className="customer-small">WhatsApp verification is currently unavailable.</p>
-                <button type="button" className="customer-link customer-small mt-2" onClick={() => setMethod("email")}>
-                  I can’t verify with my number
-                </button>
-              </> : sent ? <>
-                <p role="status">Check <strong className="break-all">{email.trim()}</strong> for your verification link. Open it in this browser to continue to payment.</p>
-                <button type="button" className="customer-link customer-small" onClick={() => setSent(false)}>Change email or resend link</button>
-              </> : <form onSubmit={verifyEmail}>
-                <label className="customer-field">
-                  <span>Email address</span>
-                  <input type="email" autoComplete="email" required maxLength={254} value={email} disabled={busy}
-                    aria-describedby={error ? "guest-email-error" : undefined} onChange={(event) => { setEmail(event.target.value); setError(""); }} />
-                </label>
-                {error && <p id="guest-email-error" role="alert" className="customer-error">{error}</p>}
-                <button type="submit" className="customer-primary customer-full mt-2" disabled={busy}>
-                  <Mail size={18} aria-hidden="true" /> {busy ? "Sending…" : "Send verification link"}
-                </button>
-                <button type="button" className="customer-link customer-small mt-3" disabled={busy}
-                  onClick={() => { setError(""); setMethod("whatsapp"); }}>Use my WhatsApp number</button>
-              </form>}
-            </section>
+            {price ? <>
+              <dl className="space-y-2 border-t border-slate-200 pt-3 text-sm">
+                <div className="flex justify-between gap-4"><dt>Paper charges</dt><dd>{money(price.documentSubtotal)}</dd></div>
+                <div className="flex justify-between gap-4"><dt>AutoDrive service fees</dt><dd>{money(price.serviceFees)}</dd></div>
+                <div className="flex justify-between gap-4"><dt>Delivery</dt>
+                  <dd>{price.deliveryFee === null ? "Before payment" : money(price.deliveryFee)}</dd>
+                </div>
+              </dl>
+              <div className="customer-price-total">
+                <span>{price.deliveryFee === null ? "Subtotal" : "Total payable"}</span>
+                <strong>{money(price.subtotal + (price.deliveryFee ?? 0))}</strong>
+              </div>
+            </> : priceError
+              ? <p role="alert" className="customer-small">Prices are temporarily unavailable. <button className="customer-link" onClick={() => setPriceAttempt((count) => count + 1)}>Retry prices</button></p>
+              : <p role="status" className="customer-small">Loading current prices…</p>}
+            {mode === "whatsapp" && <div className="mt-5">
+              {handoff?.status === "verified"
+                ? <p role="status" className="customer-notice flex gap-2"><CheckCircle2 aria-hidden="true" size={18} />Your contact has been verified.</p>
+                : handoff?.status === "expired" ? <p role="status">Your selection has been saved.</p>
+                : handoff?.status === "waiting" ? <p role="status">Send the prepared message on WhatsApp to verify your contact.</p> : null}
+              <button type="button" onClick={() => void verifyWhatsApp()} disabled={busy || (!price && handoff?.status !== "verified")} className="customer-primary customer-full">
+                <MessageCircle size={18} aria-hidden="true" />
+                {busy ? "Please wait…" : handoff?.status === "verified" ? "Open WhatsApp" : handoff?.status === "waiting" ? "Open WhatsApp again" : "Verify on WhatsApp"}
+              </button>
+              {handoff?.status !== "verified" && <button type="button" className="customer-link customer-small mt-3" disabled={busy} onClick={() => void continueOnWebsite()}>
+                Continue by email
+              </button>}
+            </div>}
+            {mode === "website" && <form onSubmit={collectPaymentDetails} className="customer-section mt-5">
+              <h2>Delivery details</h2>
+              <label className="customer-field"><span>Street address</span><input required autoComplete="street-address" maxLength={160} value={details.address.addressLine} onChange={(e) => changeAddress("addressLine", e.target.value)} /></label>
+              <label className="customer-field"><span>City or area in Lagos</span><input required autoComplete="address-level2" maxLength={60} value={details.address.city} onChange={(e) => changeAddress("city", e.target.value)} /></label>
+              {price && <label className="customer-field"><span>Delivery date</span><input type="date" required min={price.earliestDeliveryDate}
+                max={new Date(Date.parse(price.earliestDeliveryDate) + 90 * 86_400_000).toISOString().slice(0, 10)}
+                value={details.date} onChange={(e) => setDetails((current) => ({ ...current, date: e.target.value }))} /></label>}
+              {price && price.uploads.length > 0 && <h2>Document copies</h2>}
+              {price?.uploads.map((slot) => <label key={slot.type} className="customer-field">
+                <span>{slot.label}</span>
+                <input type="file" accept="image/jpeg,image/png,image/webp" required={!details.files[slot.type]} onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 8 * 1024 * 1024) {
+                    event.target.value = "";
+                    setError("Choose a JPEG, PNG or WebP photo up to 8 MB.");
+                    return;
+                  }
+                  setDetails((current) => ({ ...current, files: { ...current.files, [slot.type]: file } }));
+                  setError("");
+                }} />
+                {details.files[slot.type] && <small>{details.files[slot.type].name}</small>}
+              </label>)}
+              <button type="submit" className="customer-primary customer-full" disabled={!price}>Continue to payment</button>
+              <button type="button" className="customer-link customer-small mt-3" onClick={() => { setError(""); setMode("whatsapp"); }}>Use WhatsApp instead</button>
+            </form>}
+            {mode === "email" && <form className="customer-section mt-5" onSubmit={verifyEmail}>
+              <h2>Verify your email to pay</h2>
+              <label className="customer-field"><span>Email address</span><input type="email" autoComplete="email" required maxLength={254}
+                value={email} disabled={busy} onChange={(event) => { setEmail(event.target.value); setError(""); }} /></label>
+              <button type="submit" className="customer-primary customer-full" disabled={busy}><Mail size={18} aria-hidden="true" /> {busy ? "Sending…" : "Send verification link"}</button>
+              <button type="button" className="customer-link customer-small mt-3" disabled={busy} onClick={() => { setError(""); setMode("website"); }}>Edit delivery details</button>
+            </form>}
+            {mode === "sent" && <div className="customer-section mt-5">
+              <h2>Check your inbox</h2>
+              <p role="status">Open the link sent to <strong className="break-all">{email.trim()}</strong> in this browser to continue to payment.</p>
+              <button type="button" className="customer-link customer-small" onClick={() => setMode("email")}>Change email or resend link</button>
+            </div>}
+            {error && <p role="alert" className="customer-error mt-3">{error}</p>}
           </>}
       </div>
     </main>

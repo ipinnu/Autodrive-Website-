@@ -9,7 +9,7 @@ export type GuestSelection = GuestVehicle & {
   year: number | null; type: "Jeep" | "Salon"; state: string; documents: string[];
 };
 
-export type GuestRenewal = GuestSelection & { fullName?: string };
+export type GuestRenewal = GuestSelection & { fullName?: string; paymentDraftId?: string };
 
 const key = "autodrive-guest-renewal-vehicle";
 const draftKey = "autodrive-guest-checkout";

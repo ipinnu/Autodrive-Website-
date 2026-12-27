@@ -1,4 +1,5 @@
 "use client";
+import { clearVerifiedGuestPayment, type GuestPaymentDetails } from "@/lib/guest-payment-draft";
 import { rememberCheckout } from "@/lib/checkout-recovery";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -14,26 +15,37 @@ import DeliveryDatePicker from "./DeliveryDatePicker";
 import { useCustomer } from "./CustomerProvider";
 import { sameSelection, saveRenewalDraft } from "@/lib/renewal-draft";
 
-export default function CustomerCheckout({ selection, vehicles, onRegistrationSaved, onBusyChange, mode = "review", initialQuote }: {
+export default function CustomerCheckout({ selection, vehicles, onRegistrationSaved, onBusyChange, mode = "review", initialQuote, guestPayment }: {
   selection: Selection[]; vehicles: Vehicle[];
-  mode?: "review" | "details"; initialQuote?: Quote;
+  mode?: "review" | "details"; initialQuote?: Quote; guestPayment?: GuestPaymentDetails;
   onRegistrationSaved: (carId: string, plate: string, state: string) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { user } = useCustomer(); const router = useRouter();
   const [quoteResult, setQuoteResult] = useState<{ requestKey: string; quote: Quote } | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
-  const [files, setFiles] = useState<Record<string, File>>({}); const [addresses, setAddresses] = useState<Address[]>([]); const [address, setAddress] = useState<Address | null>(null);
+  const [files, setFiles] = useState<Record<string, File>>({}); const [addresses, setAddresses] = useState<Address[]>([]); const [address, setAddress] = useState<Address | null>(guestPayment?.address ?? null);
   const [paymentUncertain, setPaymentUncertain] = useState(false);
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
   const uploadInputs = useRef<Record<string, HTMLInputElement | null>>({});
   const [addressesLoading, setAddressesLoading] = useState(mode === "details");
   const [addressEditing, setAddressEditing] = useState(false); const [registrationSaves, setRegistrationSaves] = useState(0);
-  const [confirmed, setConfirmed] = useState(false); const [date, setDate] = useState("");
+  const [confirmed, setConfirmed] = useState(Boolean(guestPayment)); const [date, setDate] = useState(guestPayment?.date ?? "");
   const [status, setStatus] = useState(""); const [refreshKey, setRefreshKey] = useState(0);
   const key = JSON.stringify(selection);
   const requestKey = `${key}:${refreshKey}`;
   const quote = quoteResult?.requestKey === requestKey ? quoteResult.quote : null;
+  useEffect(() => {
+    if (!quote || !guestPayment) return;
+    setFiles((current) => {
+      const restored = { ...current };
+      for (const slot of quote.requiredUploads) {
+        const key = `${slot.carId}/${slot.evidenceType}`;
+        if (!restored[key] && guestPayment.files[slot.evidenceType]) restored[key] = guestPayment.files[slot.evidenceType];
+      }
+      return restored;
+    });
+  }, [quote, guestPayment]);
   const selectedCars = vehicles.filter((car) => selection.some((s) => s.carId === car.carId));
   const registrationReady = selectedCars.length > 0 && selectedCars.every((car) => car.registration?.plateNumber && car.registration?.state);
   useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
@@ -107,6 +119,7 @@ export default function CustomerCheckout({ selection, vehicles, onRegistrationSa
           if (typeof result?.link !== "string" || !result.link) throw new Error("Invalid payment response");
           const uid = user?.uid;
           if (uid) rememberCheckout(result.txRef, uid);
+          if (guestPayment) clearVerifiedGuestPayment();
           window.location.assign(result.link);
         } catch (e) {
           const uncertain = stage === "payment";
