@@ -11,6 +11,7 @@ import { CustomerError, errorMessage } from "@/lib/customer-errors";
 import RenewalRegistration from "./RenewalRegistration";
 import PriceBreakdown from "./PriceBreakdown";
 import DeliveryAddressPicker from "./DeliveryAddressPicker";
+import CheckoutDeliverySummary from "./CheckoutDeliverySummary";
 import DeliveryDatePicker from "./DeliveryDatePicker";
 import { useCustomer } from "./CustomerProvider";
 import { sameSelection, saveRenewalDraft } from "@/lib/renewal-draft";
@@ -97,6 +98,8 @@ export default function CustomerCheckout({ selection, vehicles, onRegistrationSa
         <DeliveryDatePicker min={quote.earliestDeliveryDate} max={new Date(Date.parse(quote.earliestDeliveryDate) + 90 * 86400000).toISOString().slice(0, 10)} value={date} onChange={setDate} disabled={busy} />
       </section>
       <div className="customer-checkout-final"><h2>Your renewal summary</h2><PriceBreakdown quote={quote} vehicles={vehicles} />
+      {guestPayment && address && confirmed && !addressEditing && date &&
+        <CheckoutDeliverySummary address={address} date={date} />}
       <p className="customer-small customer-muted">{registrationSaves ? "Saving your vehicle details…" : !registrationReady ? "Save the plate and registration state for each selected vehicle to continue." : quote.requiredUploads.some((s) => !files[`${s.carId}/${s.evidenceType}`]) ? "Add all required document copies above to continue." : addressEditing ? "Finish choosing your delivery address above to continue." : !confirmed ? "Confirm your delivery address above to continue." : !date ? "Choose your delivery date above to continue." : "Everything is ready. Complete your payment to start the renewal."}</p>
       {error && <div className="customer-error" role="alert">{error}{paymentUncertain && <> <Link className="customer-link" href="/renew/orders?tab=ongoing">View orders</Link></>}</div>}
       {status && <div role="status" className="customer-notice">{status}</div>}

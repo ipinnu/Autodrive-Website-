@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readBoundedBody } from "@/lib/bounded-request";
 
-const actions = new Set(["price"]);
+const actions = new Set(["start", "status", "cancel", "price"]);
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ action: string }> }) {
   const { action } = await params;
   if (!actions.has(action)) return NextResponse.json({ message: "Not found." }, { status: 404 });
+  if (action !== "price" && process.env.NEXT_PUBLIC_WHATSAPP_PILOT_ENABLED !== "true") {
+    return NextResponse.json({ message: "WhatsApp verification is unavailable. You can continue on the website." }, { status: 503 });
+  }
   if (request.headers.get("sec-fetch-site") === "cross-site") return NextResponse.json({ message: "Open checkout on AutoDrive." }, { status: 403 });
   const body = await readBoundedBody(request, 8 * 1024);
   if (body === null) return NextResponse.json({ message: "Request is too large." }, { status: 413 });

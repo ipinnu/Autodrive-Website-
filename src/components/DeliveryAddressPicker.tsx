@@ -6,8 +6,8 @@ import { track } from "@/lib/customer";
 import { errorMessage } from "@/lib/customer-errors";
 
 const blankAddress = (): Address => ({ addressLine: "", city: "", state: "", postcode: "", formatted: "" });
-export default function DeliveryAddressPicker({ addresses, address, confirmed, disabled, loading = false, onSelect, onConfirm, onEditingChange }: {
-  addresses: Address[]; address: Address | null; confirmed: boolean; disabled: boolean; loading?: boolean;
+export default function DeliveryAddressPicker({ addresses, address, confirmed, disabled, loading = false, guest = false, onSelect, onConfirm, onEditingChange }: {
+  addresses: Address[]; address: Address | null; confirmed: boolean; disabled: boolean; loading?: boolean; guest?: boolean;
   onSelect: (address: Address | null) => void; onConfirm: (confirmed: boolean) => void;
   onEditingChange?: (editing: boolean) => void;
 }) {
@@ -27,7 +27,7 @@ export default function DeliveryAddressPicker({ addresses, address, confirmed, d
     let active = true; const controller = new AbortController(); setSearching(true); setListOpen(true);
     const timeout = window.setTimeout(() => controller.abort(), 18000);
     const debounce = window.setTimeout(() => {
-      void searchAddresses(normalizedQuery, controller.signal).then((items) => {
+      void searchAddresses(normalizedQuery, controller.signal, guest).then((items) => {
         if (active) { setResults(items); setSearched(true); }
       }).catch((e) => {
         if (!active) return;
@@ -36,7 +36,7 @@ export default function DeliveryAddressPicker({ addresses, address, confirmed, d
       }).finally(() => { if (active) setSearching(false); });
     }, 500);
     return () => { active = false; window.clearTimeout(debounce); window.clearTimeout(timeout); controller.abort(); };
-  }, [normalizedQuery, showEditor, manual, disabled, loading, retry]);
+  }, [normalizedQuery, showEditor, manual, disabled, loading, retry, guest]);
   function select(value: Address) {
     onSelect(value); onConfirm(false); setChanging(false); setQuery(""); setResults([]); setSearched(false); setManual(false); setError("");
     void track("cta_tapped", { screenName: "checkout_address_confirmation", ctaLabel: "Select delivery address" });

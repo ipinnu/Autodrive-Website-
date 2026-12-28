@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import PaperExpiry, { roadworthinessInspectionCopy } from "@/components/PaperExpiry";
 import GuestRenewalHeader from "@/components/GuestRenewalHeader";
+import VehicleIcon from "@/components/VehicleIcon";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { errorMessage } from "@/lib/customer-errors";
@@ -66,8 +67,13 @@ export default function GuestRenewalStart() {
           <Link className="customer-primary" href="/#plate-check">Check my plate</Link>
         </div>
         : <div className="customer-card customer-narrow mt-0">
-          <h1>{[details.make.trim(), details.model.trim(), details.year].filter(Boolean).join(" ") || "Vehicle details"}</h1>
-          <p className="text-lg font-bold text-navy">{vehicle.plate}</p>
+          <div className="mb-4 flex items-center gap-3">
+            <VehicleIcon make={details.make} />
+            <div>
+              <h1>{[details.make.trim(), details.model.trim(), details.year].filter(Boolean).join(" ") || "Vehicle details"}</h1>
+              <p className="text-lg font-bold text-navy">{vehicle.plate}</p>
+            </div>
+          </div>
           <form onSubmit={continueRenewal}>
             <details className="mb-5">
               <summary className="customer-link cursor-pointer">

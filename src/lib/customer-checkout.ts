@@ -25,15 +25,17 @@ export async function savedAddresses(): Promise<Address[]> {
   });
 }
 const addressSearchCache = new Map<string, { expires: number; addresses: Address[] }>();
-export async function searchAddresses(q: string, signal?: AbortSignal): Promise<Address[]> {
-  const user = client().auth.currentUser;
-  if (!user) throw new CustomerError("Please sign in to search for an address.");
+export async function searchAddresses(q: string, signal?: AbortSignal, guest = false): Promise<Address[]> {
+  const user = guest ? null : client().auth.currentUser;
+  if (!guest && !user) throw new CustomerError("Please sign in to search for an address.");
   const query = q.trim().replace(/\s+/g, " ");
   if (query.length < 3) throw new CustomerError("Enter a street or area and city to search.");
-  const cached = addressSearchCache.get(query.toLowerCase());
+  const key = (guest ? "guest:" : "customer:") + query.toLowerCase();
+  const cached = addressSearchCache.get(key);
   if (cached && cached.expires > Date.now()) return cached.addresses;
-  const token = await user.getIdToken();
-  const response = await fetch(`/api/addresses/search?q=${encodeURIComponent(query)}`, { headers: { Authorization: `Bearer ${token}` }, signal: signal || AbortSignal.timeout(25000) });
+  const headers = user ? { Authorization: `Bearer ${await user.getIdToken()}` } : undefined;
+  const response = await fetch(`/api/addresses/search?q=${encodeURIComponent(query)}${guest ? "&guest=1" : ""}`,
+    { headers, signal: signal || AbortSignal.timeout(25000) });
   const results = await readServiceResponse<unknown>(response);
   if (!Array.isArray(results)) throw new Error("Invalid address search response");
   const addresses = (results as Array<Record<string, unknown>>).map((r) => {
@@ -43,7 +45,7 @@ export async function searchAddresses(q: string, signal?: AbortSignal): Promise<
       state: address.state || "", postcode: address.postcode || "", formatted: String(r.display_name || ""), latitude: Number(r.lat), longitude: Number(r.lon) };
   });
   if (addressSearchCache.size >= 30) addressSearchCache.delete(addressSearchCache.keys().next().value!);
-  addressSearchCache.set(query.toLowerCase(), { expires: Date.now() + 5 * 60000, addresses });
+  addressSearchCache.set(key, { expires: Date.now() + 5 * 60000, addresses });
   return addresses;
 }
 export async function saveAddress(address: Address): Promise<Address> {
