@@ -4,11 +4,13 @@ const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
 const { test } = require('node:test');
 const ts = require('typescript');
-const { outputText } = ts.transpileModule(readFileSync('src/app/renew/from-plate/page.tsx', 'utf8'), {
+const compile = (path) => ts.transpileModule(readFileSync(path, 'utf8'), {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-});
+}).outputText;
+const plateAccount = compile('src/app/renew/from-plate/page.tsx');
+const paymentVerification = compile('src/components/GuestPaymentVerification.tsx');
 
-function mount({ valid = true, accepts = true, draft = true, existing, guest = false, paymentDraftId } = {}) {
+function mount({ valid = true, accepts = true, draft = true, existing, guest = false, legacy = false, paymentDraftId } = {}) {
   const events = [];
   const states = [], refs = [];
   let stateIndex = 0, refIndex = 0, form, initialized = false;
@@ -19,7 +21,7 @@ function mount({ valid = true, accepts = true, draft = true, existing, guest = f
   const user = { uid: 'verified-user', email: saved.email, emailVerified: true };
   const exports = {};
   const element = (tag, props) => { if (tag === 'form') form = props; };
-  runInNewContext(outputText, {
+  runInNewContext(guest && !legacy ? paymentVerification : plateAccount, {
     exports, URLSearchParams,
     window: { history: { replaceState() {} }, location: { href: 'https://example.test/renew/from-plate', search: guest ? '?draft=abc&guest=1' : '?draft=abc', replace: (url) => events.push(url) } },
     require: (name) => ({
@@ -73,9 +75,9 @@ function mount({ valid = true, accepts = true, draft = true, existing, guest = f
       },
     })[name],
   });
-  function render() { stateIndex = 0; refIndex = 0; exports.default(); }
+  function render() { stateIndex = 0; refIndex = 0; exports.default({ draftId: 'abc' }); }
   render();
-  return { events, async submit(email) {
+  return { events, settled: () => new Promise(setImmediate), async submit(email) {
     if (email) states[0] = email;
     render();
     form.onSubmit({ preventDefault() {} });
@@ -112,16 +114,21 @@ test('a bare callback URL just offers an email link', async () => {
 
 test('email fallback resumes the guest renewal only after Firebase verifies the email', async () => {
   const valid = mount({ guest: true });
-  await valid.submit();
+  await valid.settled();
   assert.deepEqual(valid.events, ['sign out', 'verify link', 'save ABC123DE', '/renew/orders']);
 
   const expired = mount({ guest: true, accepts: false });
-  await expired.submit();
+  await expired.settled();
   assert.deepEqual(expired.events, ['sign out', 'verify link']);
 });
 
 test('website fallback restores delivery details at verified payment checkout', async () => {
-  const { events, submit } = mount({ guest: true, paymentDraftId: 'prepared-checkout' });
-  await submit();
+  const { events, settled } = mount({ guest: true, paymentDraftId: 'prepared-checkout' });
+  await settled();
   assert.deepEqual(events, ['sign out', 'verify link', 'save ABC123DE', 'payment verified-user prepared-checkout', '/renew/checkout']);
+});
+
+test('an existing guest email link goes to checkout instead of a contact form', () => {
+  const { events } = mount({ guest: true, legacy: true });
+  assert.deepEqual(events, ['/renew/checkout/guest?draft=abc&guest=1']);
 });

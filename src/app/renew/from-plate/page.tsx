@@ -4,8 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { browserSessionPersistence, isSignInWithEmailLink, setPersistence, signInWithEmailLink, signOut, type User } from "firebase/auth";
 import { doc, runTransaction } from "firebase/firestore";
 import Link from "next/link";
-import { rememberVerifiedGuestPayment } from "@/lib/guest-payment-draft";
-import { saveVerifiedGuestRenewal } from "@/lib/guest-renewal";
 import { CustomerError, errorMessage } from "@/lib/customer-errors";
 import { client, registrationAgent, registrationData, track } from "@/lib/customer";
 import { clearEmailDraft, clearVerifiedPlate, readEmailDraft, rememberVerifiedPlate, requestEmailLink } from "@/lib/email-link";
@@ -17,17 +15,21 @@ export default function PlateAccountPage() {
   const [sent, setSent] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [shouldResend, setShouldResend] = useState(false);
-  const [guest, setGuest] = useState(false);
+  const [ready, setReady] = useState(false);
   const draftId = useRef<string | null>(null);
   const provenUser = useRef<User | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     draftId.current = params.get("draft");
-    setGuest(params.has("guest"));
+    if (params.has("guest") || readEmailDraft(draftId.current)?.guestRenewal) {
+      window.location.replace("/renew/checkout/guest" + window.location.search);
+      return;
+    }
     setEmail(readEmailDraft(draftId.current)?.email || "");
     try { setInvalid(!isSignInWithEmailLink(client().auth, window.location.href)); }
     catch { setInvalid(true); }
+    setReady(true);
   }, []);
 
   async function complete() {
@@ -50,19 +52,6 @@ export default function PlateAccountPage() {
     }
     if (!user.emailVerified || user.email?.toLowerCase() !== enteredEmail || auth.currentUser?.uid !== user.uid) {
       throw new CustomerError("Confirm the email address you used to request the link.");
-    }
-    if (matching?.guestRenewal) {
-      await saveVerifiedGuestRenewal(user, matching.guestRenewal);
-      clearEmailDraft(draftId.current);
-      if (matching.guestRenewal.paymentDraftId) {
-        rememberVerifiedGuestPayment(user.uid, matching.guestRenewal.paymentDraftId);
-        window.location.replace("/renew/checkout");
-      } else window.location.replace("/renew/orders");
-      return;
-    }
-    if (guest) {
-      window.location.replace("/renew/checkout/guest");
-      return;
     }
     const ref = doc(db, "users", user.uid);
     const authenticated = user;
@@ -93,7 +82,7 @@ export default function PlateAccountPage() {
       if (resend) {
         const previous = readEmailDraft(draftId.current);
         const sameEmail = previous?.email === email.trim().toLowerCase();
-        await requestEmailLink(email, sameEmail ? previous.plateDraft : undefined, sameEmail ? previous.guestRenewal : undefined);
+        await requestEmailLink(email, sameEmail ? previous.plateDraft : undefined);
         setSent(true);
       } else {
         await complete();
@@ -109,8 +98,9 @@ export default function PlateAccountPage() {
     } finally { setBusy(false); }
   }
 
+  if (!ready) return null;
   return <div className="customer"><main className="customer-card customer-narrow">
-    <h1>{sent ? "Check your inbox" : guest ? "Confirm your email to pay" : "Sign in with your email"}</h1>
+    <h1>{sent ? "Check your inbox" : "Sign in with your email"}</h1>
     {sent ? <p role="status">Open the new sign-in link we sent to your email.</p> : <>
       {!invalid && <p>Confirm the email address you used to request this link.</p>}
       <form onSubmit={(event) => { event.preventDefault(); void submit(invalid); }}>

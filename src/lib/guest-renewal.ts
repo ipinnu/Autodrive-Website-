@@ -98,7 +98,7 @@ export async function saveVerifiedGuestRenewal(user: User, draft: GuestRenewal) 
   const type = draft.type;
   const { auth, db } = client();
   if (!user.emailVerified || !user.email || auth.currentUser?.uid !== user.uid) {
-    throw new CustomerError("Verify your contact before continuing.");
+    throw new CustomerError("Verify your email before continuing to payment.");
   }
 
   const profile = doc(db, "users", user.uid);
@@ -140,6 +140,6 @@ export async function saveVerifiedGuestRenewal(user: User, draft: GuestRenewal) 
     });
     return refs.map((ref) => ({ carId: vehicle.id, documentId: ref.id }));
   });
-  if (auth.currentUser?.uid !== user.uid) throw new CustomerError("Your session changed. Verify your contact again.");
+  if (auth.currentUser?.uid !== user.uid) throw new CustomerError("Your session changed. Verify your email again.");
   saveRenewalDraft(user.uid, selection);
 }

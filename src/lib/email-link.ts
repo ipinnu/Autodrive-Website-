@@ -26,7 +26,7 @@ export function readEmailDraft(id: string | null): EmailDraft | undefined {
 export async function requestEmailLink(email: string, plateDraft?: PlateDraft, guestRenewal?: GuestRenewal) {
   const draft: EmailDraft = { id: crypto.randomUUID(), email: email.trim().toLowerCase(), expires: Date.now() + lifetime, plateDraft, guestRenewal };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email) || draft.email.length > 254) throw new CustomerError("Enter a valid email address.");
-  const callback = new URL("/renew/from-plate", window.location.origin);
+  const callback = new URL(guestRenewal ? "/renew/checkout/guest" : "/renew/from-plate", window.location.origin);
   callback.searchParams.set("draft", draft.id);
   if (guestRenewal) callback.searchParams.set("guest", "1");
   try { localStorage.setItem(pendingKey, JSON.stringify(draft)); }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Mail } from "lucide-react";
 import PaperExpiry, { roadworthinessInspectionCopy } from "@/components/PaperExpiry";
 import GuestRenewalHeader from "@/components/GuestRenewalHeader";
+import GuestPaymentVerification from "@/components/GuestPaymentVerification";
 import { money } from "@/lib/customer-checkout";
 import { CustomerError, errorMessage } from "@/lib/customer-errors";
 import { requestEmailLink } from "@/lib/email-link";
@@ -37,6 +38,7 @@ async function pilot<T>(action: string, payload: unknown, signal?: AbortSignal):
 
 export default function GuestCheckout() {
   const [selection, setSelection] = useState<GuestSelection | null>();
+  const [verificationDraft, setVerificationDraft] = useState<string | null>(null);
   const [price, setPrice] = useState<Price>();
   const [priceError, setPriceError] = useState(false);
   const [priceAttempt, setPriceAttempt] = useState(0);
@@ -47,7 +49,14 @@ export default function GuestCheckout() {
   const [busy, setBusy] = useState(false);
   const paymentId = useRef<string>();
 
-  useEffect(() => setSelection(readGuestSelection()), []);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("guest") || params.has("oobCode")) {
+      setVerificationDraft(params.get("draft") ?? "");
+    } else {
+      setSelection(readGuestSelection());
+    }
+  }, []);
 
   useEffect(() => {
     if (!selection) return;
@@ -112,6 +121,7 @@ export default function GuestCheckout() {
     <main className="customer-main">
       <Link className="customer-back" href="/renew/start"><ArrowLeft size={16} aria-hidden="true" /> Back to your papers</Link>
       <div className="customer-card customer-narrow mt-0">
+        {verificationDraft !== null ? <GuestPaymentVerification draftId={verificationDraft} /> : <>
         <h1>Review price</h1>
         {selection === undefined ? <p role="status">Loading your renewal…</p>
           : !selection ? <><p>Choose the papers you want to renew to continue.</p><Link className="customer-primary" href="/renew/start">Choose your papers</Link></>
@@ -186,6 +196,7 @@ export default function GuestCheckout() {
             </div>}
             {error && <p role="alert" className="customer-error mt-3">{error}</p>}
           </>}
+        </>}
       </div>
     </main>
   </div>;
