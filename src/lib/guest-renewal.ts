@@ -2,11 +2,14 @@ import { CustomerError } from "./customer-errors";
 import { collection, doc, getDocs, limit, query, runTransaction, where } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { client, DOCUMENTS, normalizeExpiry, registrationAgent, registrationData, STATES } from "./customer";
+import type { PlateResult } from "./plate-lookup";
 import { saveRenewalDraft } from "./renewal-draft";
 
-export type GuestVehicle = { plate: string; make: string; model: string; expiryDates?: Record<string, string> };
+export type GuestVehicle = {
+  plate: string; make: string; model: string; type?: "Jeep" | "Salon"; expiryDates?: Record<string, string>;
+};
 export type GuestSelection = GuestVehicle & {
-  year: number | null; type: "Jeep" | "Salon"; state: string; documents: string[];
+  year: number | null; state: string; documents: string[];
 };
 
 export type GuestRenewal = GuestSelection & { fullName?: string; paymentDraftId?: string };
@@ -15,6 +18,21 @@ const key = "autodrive-guest-renewal-vehicle";
 const draftKey = "autodrive-guest-checkout";
 const lifetime = 3_600_000;
 const validPlate = /^[A-Z0-9]{5,12}$/;
+
+export function guestVehicleFromLookup(plate: string, result: PlateResult | null): GuestVehicle {
+  const category = result?.vehicle?.appVehicleType;
+  const expiryDates = Object.fromEntries((result?.documents ?? []).flatMap(({ type, expiryDate }) => {
+    const date = normalizeExpiry(expiryDate);
+    return DOCUMENTS.includes(type) && date !== "Not Set" ? [[type, date]] : [];
+  }));
+  return {
+    plate,
+    make: result?.vehicle?.make ?? "",
+    model: result?.vehicle?.model ?? "",
+    type: category === "Salon" || category === "Jeep" ? category : undefined,
+    expiryDates,
+  };
+}
 
 export function saveGuestVehicle(vehicle: GuestVehicle) {
   try {
@@ -38,7 +56,7 @@ export function readGuestVehicle(): GuestVehicle | null {
 export function validateGuestSelection(draft: GuestSelection) {
   if (!validPlate.test(draft.plate) || draft.make.length > 60 || draft.model.length > 60 ||
     (draft.year !== null && (!Number.isInteger(draft.year) || draft.year < 1950 || draft.year > new Date().getFullYear() + 1)) ||
-    !["Salon", "Jeep"].includes(draft.type) || !STATES.includes(draft.state)) {
+    (draft.type !== undefined && draft.type !== "Salon" && draft.type !== "Jeep") || !STATES.includes(draft.state)) {
     throw new CustomerError("Check the vehicle details before continuing.");
   }
   if (!draft.documents.length || draft.documents.length > DOCUMENTS.length ||
@@ -76,6 +94,8 @@ export function validateGuestRenewal(draft: GuestRenewal) {
 
 export async function saveVerifiedGuestRenewal(user: User, draft: GuestRenewal) {
   validateGuestRenewal(draft);
+  if (!draft.type) throw new CustomerError("We couldn’t confirm pricing for this plate. Reopen your checkout and try again.");
+  const type = draft.type;
   const { auth, db } = client();
   if (!user.emailVerified || !user.email || auth.currentUser?.uid !== user.uid) {
     throw new CustomerError("Verify your contact before continuing.");
@@ -108,7 +128,7 @@ export async function saveVerifiedGuestRenewal(user: User, draft: GuestRenewal) 
     if (!car.exists()) {
       transaction.set(vehicle, {
         carId: vehicle.id, userId: user.uid, name: [draft.make, draft.model].filter(Boolean).join(" ") || draft.plate,
-        make: draft.make, model: draft.model, ...(draft.year !== null ? { year: draft.year } : {}), type: draft.type,
+        make: draft.make, model: draft.model, ...(draft.year !== null ? { year: draft.year } : {}), type,
         registration: { plateNumber: draft.plate, state: draft.state, profileCompletedAt: new Date() },
       });
     }

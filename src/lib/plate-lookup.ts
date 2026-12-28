@@ -5,7 +5,7 @@ const apiBase = process.env.NEXT_PUBLIC_DELIVERY_API_BASE_URL ||
 
 export type Status = "expired" | "watch" | "current" | "unknown";
 export type PlateResult = {
-  vehicle?: { make: string; model: string };
+  vehicle?: { make: string; model: string; appVehicleType?: "Jeep" | "Salon" };
   documents: { type: string; expiryDate: string | null; status: Status }[];
 };
 

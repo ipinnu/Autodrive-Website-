@@ -9,7 +9,9 @@ import { money } from "@/lib/customer-checkout";
 import { CustomerError, errorMessage } from "@/lib/customer-errors";
 import { requestEmailLink } from "@/lib/email-link";
 import { saveGuestPaymentDetails, type GuestPaymentDetails } from "@/lib/guest-payment-draft";
-import { readGuestSelection, type GuestSelection } from "@/lib/guest-renewal";
+import { guestVehicleFromLookup, readGuestSelection, saveGuestSelection, type GuestSelection } from "@/lib/guest-renewal";
+
+import { lookupPlate } from "@/lib/plate-lookup";
 
 type Handoff = { checkoutId: string; browserKey: string; whatsappUrl: string; status: "waiting" | "expired" | "verified" };
 type Price = {
@@ -77,6 +79,23 @@ export default function GuestCheckout() {
     if (!selection) return;
     const controller = new AbortController();
     setPriceError(false);
+    if (!selection.type) {
+      void lookupPlate(selection.plate).then((result) => {
+        if (controller.signal.aborted) return;
+        const vehicle = guestVehicleFromLookup(selection.plate, result);
+        if (!vehicle.type) { setPriceError(true); return; }
+        const updated = {
+          ...selection,
+          type: vehicle.type,
+          make: selection.make || vehicle.make,
+          model: selection.model || vehicle.model,
+          expiryDates: vehicle.expiryDates,
+        };
+        saveGuestSelection(updated);
+        setSelection(updated);
+      }).catch(() => { if (!controller.signal.aborted) setPriceError(true); });
+      return () => controller.abort();
+    }
     void pilot<Price>("price", { type: selection.type, documents: selection.documents }, controller.signal)
       .then((result) => { setPrice(result); setDetails((current) => ({ ...current, date: current.date || result.earliestDeliveryDate })); })
       .catch(() => { if (!controller.signal.aborted) setPriceError(true); });
@@ -211,7 +230,7 @@ export default function GuestCheckout() {
                 <strong>{money(price.subtotal + (price.deliveryFee ?? 0))}</strong>
               </div>
             </> : priceError
-              ? <p role="alert" className="customer-small">Prices are temporarily unavailable. <button className="customer-link" onClick={() => setPriceAttempt((count) => count + 1)}>Retry prices</button></p>
+              ? <p role="alert" className="customer-small">{selection.type ? "Prices are temporarily unavailable." : "We couldn’t confirm pricing for this plate. Your selection is saved."} <button className="customer-link" onClick={() => setPriceAttempt((count) => count + 1)}>Retry prices</button></p>
               : <p role="status" className="customer-small">Loading current prices…</p>}
             {mode === "whatsapp" && <div className="mt-5">
               {handoff?.status === "verified"

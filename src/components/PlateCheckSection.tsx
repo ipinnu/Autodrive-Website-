@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { saveGuestVehicle } from "@/lib/guest-renewal";
+import { guestVehicleFromLookup, saveGuestVehicle } from "@/lib/guest-renewal";
 import { ArrowRight, Bell, MailCheck, Search } from "lucide-react";
 import { normalizePlate, requestEmailLink, type PlateIntent } from "@/lib/email-link";
-import { DOCUMENTS, normalizeExpiry, track, validateDetails } from "@/lib/customer";
+import { track, validateDetails } from "@/lib/customer";
 import { errorMessage } from "@/lib/customer-errors";
 import { lookupPlate, PlateLookupUnavailable, statusLabels, type PlateResult, type Status } from "@/lib/plate-lookup";
 import VehicleIcon from "./VehicleIcon";
@@ -73,16 +73,7 @@ export default function PlateCheckSection() {
   }
 
   function beginRenewal() {
-    const expiryDates = Object.fromEntries((result?.documents ?? []).flatMap(({ type, expiryDate }) => {
-      const date = normalizeExpiry(expiryDate);
-      return DOCUMENTS.includes(type) && date !== "Not Set" ? [[type, date]] : [];
-    }));
-    const saved = saveGuestVehicle({
-      plate: normalizePlate(plate),
-      make: result?.vehicle?.make ?? "",
-      model: result?.vehicle?.model ?? "",
-      expiryDates,
-    });
+    const saved = saveGuestVehicle(guestVehicleFromLookup(normalizePlate(plate), result));
     if (!saved) {
       setLookupError("This browser couldn’t keep your plate for the next step. Allow browser storage and try again.");
       return;

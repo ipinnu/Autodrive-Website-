@@ -12,8 +12,8 @@ import {
   readGuestSelection, readGuestVehicle, saveGuestSelection, type GuestSelection, type GuestVehicle,
 } from "@/lib/guest-renewal";
 
-type Details = Omit<GuestSelection, "plate" | "year" | "type" | "expiryDates"> & { year: string; type: GuestSelection["type"] | "" };
-const initialDetails: Details = { make: "", model: "", year: "", type: "", state: "", documents: [] };
+type Details = Omit<GuestSelection, "plate" | "year" | "type" | "expiryDates"> & { year: string };
+const initialDetails: Details = { make: "", model: "", year: "", state: "", documents: [] };
 
 export default function GuestRenewalStart() {
   const [vehicle, setVehicle] = useState<GuestVehicle | null>();
@@ -27,8 +27,8 @@ export default function GuestRenewalStart() {
     if (saved) {
       const previous = readGuestSelection();
       if (previous?.plate === saved.plate) {
-        const { make, model, type, state, documents, year } = previous;
-        setDetails({ make, model, type, state, documents, year: year?.toString() ?? "" });
+        const { make, model, state, documents, year } = previous;
+        setDetails({ make, model, state, documents, year: year?.toString() ?? "" });
       } else {
         setDetails((current) => ({ ...current, make: saved.make, model: saved.model }));
       }
@@ -46,10 +46,10 @@ export default function GuestRenewalStart() {
     event.preventDefault();
     if (!vehicle) return;
     setError("");
-    if (!details.type) { setError("Choose your vehicle type."); return; }
     try {
+      const previous = readGuestSelection();
       saveGuestSelection({
-        ...details, type: details.type, make: details.make.trim(), model: details.model.trim(),
+        ...details, type: (previous?.plate === vehicle.plate ? previous.type : undefined) ?? vehicle.type, make: details.make.trim(), model: details.model.trim(),
         year: details.year ? Number(details.year) : null, plate: vehicle.plate, expiryDates: vehicle.expiryDates,
       });
       router.push("/renew/checkout/guest");
@@ -66,24 +66,22 @@ export default function GuestRenewalStart() {
           <Link className="customer-primary" href="/#plate-check">Check my plate</Link>
         </div>
         : <div className="customer-card customer-narrow mt-0">
-          <h1>Choose your papers</h1>
-          <p><strong>Licence plate</strong> {vehicle.plate}</p>
+          <h1>{[details.make.trim(), details.model.trim(), details.year].filter(Boolean).join(" ") || "Vehicle details"}</h1>
+          <p className="text-lg font-bold text-navy">{vehicle.plate}</p>
           <form onSubmit={continueRenewal}>
-            {(vehicle.make || vehicle.model) && <p className="customer-small">{[vehicle.make, vehicle.model].filter(Boolean).join(" ")}</p>}
-            <div className="grid gap-x-4 sm:grid-cols-2">
-              <label className="customer-field"><span>Vehicle type</span><select required value={details.type} onChange={(event) => setDetails({ ...details, type: event.target.value as Details["type"] })}><option value="">Select vehicle type</option><option value="Salon">Saloon</option><option value="Jeep">SUV / Jeep</option></select></label>
-              <label className="customer-field"><span>Registration state</span><select required value={details.state} onChange={(event) => setDetails({ ...details, state: event.target.value })}><option value="">Select state</option>{STATES.map((state) => <option key={state}>{state}</option>)}</select></label>
-            </div>
-            <details className="mb-4">
-              <summary className="customer-link cursor-pointer">Add or correct vehicle details (optional)</summary>
+            <details className="mb-5">
+              <summary className="customer-link cursor-pointer">
+                {vehicle.make || vehicle.model ? "Change vehicle details" : "Add vehicle details"}
+              </summary>
               <div className="mt-3 grid gap-x-4 sm:grid-cols-2">
                 <label className="customer-field"><span>Make</span><input maxLength={60} value={details.make} onChange={(event) => setDetails({ ...details, make: event.target.value })} placeholder="Toyota" /></label>
                 <label className="customer-field"><span>Model</span><input maxLength={60} value={details.model} onChange={(event) => setDetails({ ...details, model: event.target.value })} placeholder="Corolla" /></label>
                 <label className="customer-field"><span>Year</span><input type="number" min={1950} max={new Date().getFullYear() + 1} value={details.year} onChange={(event) => setDetails({ ...details, year: event.target.value })} /></label>
               </div>
             </details>
+            <label className="customer-field"><span>Registration state</span><select required value={details.state} onChange={(event) => setDetails({ ...details, state: event.target.value })}><option value="">Select state</option>{STATES.map((state) => <option key={state}>{state}</option>)}</select></label>
             <fieldset className="customer-section">
-              <legend>What are you renewing?</legend>
+              <legend>Choose your papers</legend>
               {DOCUMENTS.map((paper) => <label key={paper} className="customer-checkbox customer-document-choice">
                 <input type="checkbox" checked={details.documents.includes(paper)} onChange={(event) => choosePaper(paper, event.target.checked)} />
                 <span>{paper === "Vehicle License" ? "Vehicle Licence" : paper}
