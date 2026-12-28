@@ -1,10 +1,10 @@
 import { CustomerError } from "./customer-errors";
 import { collection, doc, getDocs, limit, query, runTransaction, where } from "firebase/firestore";
 import type { User } from "firebase/auth";
-import { client, DOCUMENTS, registrationAgent, registrationData, STATES } from "./customer";
+import { client, DOCUMENTS, normalizeExpiry, registrationAgent, registrationData, STATES } from "./customer";
 import { saveRenewalDraft } from "./renewal-draft";
 
-export type GuestVehicle = { plate: string; make: string; model: string };
+export type GuestVehicle = { plate: string; make: string; model: string; expiryDates?: Record<string, string> };
 export type GuestSelection = GuestVehicle & {
   year: number | null; type: "Jeep" | "Salon"; state: string; documents: string[];
 };
@@ -113,9 +113,10 @@ export async function saveVerifiedGuestRenewal(user: User, draft: GuestRenewal) 
       });
     }
     documents.forEach((document, index) => {
-      if (!document.exists()) transaction.set(refs[index], {
-        type: draft.documents[index], expiration: "Not Set", expirationDate: "Not Set",
-      });
+      if (document.exists()) return;
+      const type = draft.documents[index];
+      const expiration = normalizeExpiry(draft.expiryDates?.[type]);
+      transaction.set(refs[index], { type, expiration, expirationDate: expiration });
     });
     return refs.map((ref) => ({ carId: vehicle.id, documentId: ref.id }));
   });

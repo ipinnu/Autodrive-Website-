@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import PaperExpiry, { roadworthinessInspectionCopy } from "@/components/PaperExpiry";
 import GuestRenewalHeader from "@/components/GuestRenewalHeader";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
@@ -11,7 +12,7 @@ import {
   readGuestSelection, readGuestVehicle, saveGuestSelection, type GuestSelection, type GuestVehicle,
 } from "@/lib/guest-renewal";
 
-type Details = Omit<GuestSelection, "plate" | "year" | "type"> & { year: string; type: GuestSelection["type"] | "" };
+type Details = Omit<GuestSelection, "plate" | "year" | "type" | "expiryDates"> & { year: string; type: GuestSelection["type"] | "" };
 const initialDetails: Details = { make: "", model: "", year: "", type: "", state: "", documents: [] };
 
 export default function GuestRenewalStart() {
@@ -49,7 +50,7 @@ export default function GuestRenewalStart() {
     try {
       saveGuestSelection({
         ...details, type: details.type, make: details.make.trim(), model: details.model.trim(),
-        year: details.year ? Number(details.year) : null, plate: vehicle.plate,
+        year: details.year ? Number(details.year) : null, plate: vehicle.plate, expiryDates: vehicle.expiryDates,
       });
       router.push("/renew/checkout/guest");
     } catch (failure) { setError(errorMessage(failure)); }
@@ -85,9 +86,11 @@ export default function GuestRenewalStart() {
               <legend>What are you renewing?</legend>
               {DOCUMENTS.map((paper) => <label key={paper} className="customer-checkbox customer-document-choice">
                 <input type="checkbox" checked={details.documents.includes(paper)} onChange={(event) => choosePaper(paper, event.target.checked)} />
-                <span>{paper === "Vehicle License" ? "Vehicle Licence" : paper}</span>
+                <span>{paper === "Vehicle License" ? "Vehicle Licence" : paper}
+                  <PaperExpiry value={vehicle.expiryDates?.[paper]} />
+                </span>
               </label>)}
-              {details.documents.includes("Road Worthiness") && <p className="customer-small mt-3">AutoDrive helps with the referral. You take the vehicle to the inspection centre. If it fails, you handle the repairs and retest. We can explain the findings and next steps.</p>}
+              {details.documents.includes("Road Worthiness") && <p className="customer-small mt-3">{roadworthinessInspectionCopy}</p>}
             </fieldset>
             {error && <p role="alert" className="customer-error">{error}</p>}
             <button type="submit" className="customer-primary customer-full">

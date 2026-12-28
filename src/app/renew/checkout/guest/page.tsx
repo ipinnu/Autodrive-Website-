@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Mail, MessageCircle } from "lucide-react";
+import PaperExpiry, { roadworthinessInspectionCopy } from "@/components/PaperExpiry";
 import GuestRenewalHeader from "@/components/GuestRenewalHeader";
 import { money } from "@/lib/customer-checkout";
 import { CustomerError, errorMessage } from "@/lib/customer-errors";
@@ -191,9 +192,12 @@ export default function GuestCheckout() {
             <ul className="customer-price-lines" aria-label="Selected papers">
               {selection.documents.map((paper) => {
                 const line = price?.lines.find((entry) => entry.paper === paper);
-                return <li key={paper}><span>{paperLabel(paper)}</span>{line && <strong>{money(line.documentAmount)}</strong>}</li>;
+                return <li key={paper}><div>{paperLabel(paper)}<PaperExpiry value={selection.expiryDates?.[paper]} /></div>
+                  {line && <strong>{money(line.documentAmount)}</strong>}
+                </li>;
               })}
             </ul>
+            {selection.documents.includes("Road Worthiness") && <p className="customer-small">{roadworthinessInspectionCopy}</p>}
             {price ? <>
               <dl className="space-y-2 border-t border-slate-200 pt-3 text-sm">
                 <div className="flex justify-between gap-4"><dt>Paper charges</dt><dd>{money(price.documentSubtotal)}</dd></div>

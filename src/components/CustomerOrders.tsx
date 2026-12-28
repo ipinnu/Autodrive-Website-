@@ -6,10 +6,11 @@ import { Check, CircleCheck, Clock3, FileCheck2, CircleAlert } from "lucide-reac
 import Link from "next/link";
 import { useCustomer } from "./CustomerProvider";
 import CustomerCheckout from "./CustomerCheckout";
+import PaperExpiry from "./PaperExpiry";
 import VehicleIcon from "./VehicleIcon";
 import RenewalSteps from "./RenewalSteps";
 import { readRenewalDraft, saveRenewalDraft } from "@/lib/renewal-draft";
-import { client, expiryStatus, loadVehicles, track, type Vehicle } from "@/lib/customer";
+import { client, loadVehicles, track, type Vehicle } from "@/lib/customer";
 import { errorMessage } from "@/lib/customer-errors";
 import { customerApi, downloadCustomerFile, money, type Quote, type Selection } from "@/lib/customer-checkout";
 
@@ -112,7 +113,7 @@ export default function CustomerOrders() {
       {vehicleLoading ? <p role="status">Loading your vehicles…</p> : !vehicles.length ? <div className="customer-empty"><FileCheck2 size={40} /><h3>Add your vehicle first</h3><p>Your documents will appear here once your vehicle is saved.</p><Link className="customer-primary" href="/renew/add-vehicle">Add vehicle</Link></div>
       : vehicles.map((car) => <section className="customer-section" key={car.carId}><div className="flex items-center gap-3"><VehicleIcon make={car.make} /><div><h3>{car.name}</h3><p className="customer-small">{car.registration?.plateNumber || "Plate not added"} · {car.registration?.state || "Registration state not added"}</p></div></div>
         {!car.documents.length && <p className="customer-small">No documents are saved for this vehicle yet.</p>}
-        {car.documents.map((d) => { const key = `${car.carId}/${d.id}`; return <label className={`customer-checkbox customer-document-choice ${selected.includes(key) ? "is-selected" : ""}`} key={key}><input disabled={busy} type="checkbox" checked={selected.includes(key)} onChange={(e) => { selectDocument(key, e.target.checked); if (e.target.checked) void track("renewal_flow_started", { carId: car.carId, documentType: d.id, agentId: profile?.agentId }); }} /><span><strong>{d.type}</strong><small className={expiryStatus(d.expiration) === "soon" ? "customer-expiring-date" : undefined}>{d.expiration === "Not Set" ? "Expiry date not added" : `Expires ${new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", year: "numeric" }).format(new Date(d.expiration))}`}</small></span></label>; })}</section>)}
+        {car.documents.map((d) => { const key = `${car.carId}/${d.id}`; return <label className={`customer-checkbox customer-document-choice ${selected.includes(key) ? "is-selected" : ""}`} key={key}><input disabled={busy} type="checkbox" checked={selected.includes(key)} onChange={(e) => { selectDocument(key, e.target.checked); if (e.target.checked) void track("renewal_flow_started", { carId: car.carId, documentType: d.id, agentId: profile?.agentId }); }} /><span><strong>{d.type}</strong><PaperExpiry value={d.expiration} /></span></label>; })}</section>)}
     </div><CustomerCheckout selection={selectedDocs} initialQuote={initialQuote} vehicles={vehicles} onRegistrationSaved={() => {}} onBusyChange={setBusy} /></div></>
     : loading ? (!returnRef && <div className="customer-card" role="status">Loading your renewals…</div>)
     : (tab === "ongoing" ? ongoing : completed).length === 0 ? (!returnRef && <div className="customer-card customer-empty"><FileCheck2 size={40} /><h2>{tab === "ongoing" ? "No ongoing renewals" : "No deliveries yet"}</h2><p>{orderReadFailed ? "Some renewals could not be loaded. Refresh to try again." : "Your orders and delivery progress will appear here."}</p><button className="customer-primary" onClick={() => setTab("renew")}>Renew papers</button></div>)

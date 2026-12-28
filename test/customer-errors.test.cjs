@@ -104,4 +104,6 @@ test('plate lookup distinguishes observed Worker errors from network and HTTP fa
   signal = new AbortController().signal;
   reply = async () => Response.json({ documents: [{ type: 'Vehicle License', expiryDate: null, status: 'unknown' }] });
   assert.equal((await plateLookup.lookupPlate('ZZZ000ZZ')).documents[0].status, 'unknown');
+  reply = async () => Response.json({ documents: [{ type: 'Road Worthiness', status: 'unknown' }] });
+  assert.equal((await plateLookup.lookupPlate('ZZZ000ZZ')).documents[0].expiryDate, null);
 });

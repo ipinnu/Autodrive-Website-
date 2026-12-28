@@ -20,6 +20,7 @@ export class PlateLookupUnavailable extends CustomerError {}
 
 const unavailableMessage = "Plate check is unavailable. Try again later.";
 const timeoutMessage = "Plate check timed out. Try again.";
+const noExpiry = (value: unknown) => value === null || value === undefined || value === "";
 
 export async function lookupPlate(plateNumber: string): Promise<PlateResult> {
   const signal = AbortSignal.timeout(30_000);
@@ -53,9 +54,12 @@ export async function lookupPlate(plateNumber: string): Promise<PlateResult> {
     if ((result?.vehicle && (typeof result.vehicle.make !== "string" || typeof result.vehicle.model !== "string")) ||
       !Array.isArray(result?.documents) || result.documents.some((document) =>
       typeof document?.type !== "string" || !Object.hasOwn(statusLabels, document.status) ||
-      (document.expiryDate !== null && (typeof document.expiryDate !== "string" || !Number.isFinite(Date.parse(document.expiryDate))))
+      (!noExpiry(document.expiryDate) && (typeof document.expiryDate !== "string" || !Number.isFinite(Date.parse(document.expiryDate))))
     )) throw new PlateLookupUnavailable(unavailableMessage);
-    return result;
+    return { ...result, documents: result.documents.map((document) => ({
+      ...document,
+      expiryDate: noExpiry(document.expiryDate) ? null : document.expiryDate,
+    })) };
   } catch (error) {
     if (signal.aborted) throw new PlateLookupUnavailable(timeoutMessage);
     if (error instanceof CustomerError) throw error;
