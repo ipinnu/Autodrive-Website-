@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { browserSessionPersistence, isSignInWithEmailLink, setPersistence, signInWithEmailLink, signOut, type User } from "firebase/auth";
 import { doc, runTransaction } from "firebase/firestore";
 import Link from "next/link";
+import { rememberVerifiedGuestPayment } from "@/lib/guest-payment-draft";
 import { saveVerifiedGuestRenewal } from "@/lib/guest-renewal";
 import { CustomerError, errorMessage } from "@/lib/customer-errors";
 import { client, registrationAgent, registrationData, track } from "@/lib/customer";
@@ -53,11 +54,14 @@ export default function PlateAccountPage() {
     if (matching?.guestRenewal) {
       await saveVerifiedGuestRenewal(user, matching.guestRenewal);
       clearEmailDraft(draftId.current);
-      window.location.replace("/renew/orders");
+      if (matching.guestRenewal.paymentDraftId) {
+        rememberVerifiedGuestPayment(user.uid, matching.guestRenewal.paymentDraftId);
+        window.location.replace("/renew/checkout");
+      } else window.location.replace("/renew/orders");
       return;
     }
     if (guest) {
-      window.location.replace("/renew/start");
+      window.location.replace("/renew/checkout/guest");
       return;
     }
     const ref = doc(db, "users", user.uid);
@@ -106,7 +110,7 @@ export default function PlateAccountPage() {
   }
 
   return <div className="customer"><main className="customer-card customer-narrow">
-    <h1>{sent ? "Check your inbox" : guest ? "Verify your contact" : "Sign in with your email"}</h1>
+    <h1>{sent ? "Check your inbox" : guest ? "Confirm your email to pay" : "Sign in with your email"}</h1>
     {sent ? <p role="status">Open the new sign-in link we sent to your email.</p> : <>
       {!invalid && <p>Confirm the email address you used to request this link.</p>}
       <form onSubmit={(event) => { event.preventDefault(); void submit(invalid); }}>

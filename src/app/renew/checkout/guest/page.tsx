@@ -1,0 +1,192 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { ArrowLeft, Mail } from "lucide-react";
+import PaperExpiry, { roadworthinessInspectionCopy } from "@/components/PaperExpiry";
+import GuestRenewalHeader from "@/components/GuestRenewalHeader";
+import { money } from "@/lib/customer-checkout";
+import { CustomerError, errorMessage } from "@/lib/customer-errors";
+import { requestEmailLink } from "@/lib/email-link";
+import { saveGuestPaymentDetails, type GuestPaymentDetails } from "@/lib/guest-payment-draft";
+import { guestVehicleFromLookup, readGuestSelection, saveGuestSelection, type GuestSelection } from "@/lib/guest-renewal";
+
+import { lookupPlate } from "@/lib/plate-lookup";
+
+type Price = {
+  lines: { paper: string; documentAmount: number }[];
+  documentSubtotal: number;
+  serviceFees: number;
+  subtotal: number;
+  deliveryFee: number | null;
+  earliestDeliveryDate: string;
+  uploads: { type: string; label: string }[];
+};
+const paperLabel = (paper: string) => paper === "Vehicle License" ? "Vehicle Licence" : paper === "poc" ? "Proof of ownership" : paper;
+const emptyDetails: GuestPaymentDetails = { address: { addressLine: "", city: "", state: "Lagos", postcode: "", formatted: "" }, date: "", files: {} };
+
+async function pilot<T>(action: string, payload: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/renewal-pilot/${action}`, {
+    method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload), signal,
+  });
+  const value = await response.json().catch(() => null);
+  if (!response.ok || !value) throw new CustomerError(value?.message || "Couldn’t update checkout. Try again.");
+  return value as T;
+}
+
+export default function GuestCheckout() {
+  const [selection, setSelection] = useState<GuestSelection | null>();
+  const [price, setPrice] = useState<Price>();
+  const [priceError, setPriceError] = useState(false);
+  const [priceAttempt, setPriceAttempt] = useState(0);
+  const [mode, setMode] = useState<"review" | "website" | "email" | "sent">("review");
+  const [details, setDetails] = useState(emptyDetails);
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const paymentId = useRef<string>();
+
+  useEffect(() => setSelection(readGuestSelection()), []);
+
+  useEffect(() => {
+    if (!selection) return;
+    const controller = new AbortController();
+    setPriceError(false);
+    if (!selection.type) {
+      void lookupPlate(selection.plate).then((result) => {
+        if (controller.signal.aborted) return;
+        const vehicle = guestVehicleFromLookup(selection.plate, result);
+        if (!vehicle.type) { setPriceError(true); return; }
+        const updated = {
+          ...selection,
+          type: vehicle.type,
+          make: selection.make || vehicle.make,
+          model: selection.model || vehicle.model,
+          expiryDates: vehicle.expiryDates,
+        };
+        saveGuestSelection(updated);
+        setSelection(updated);
+      }).catch(() => { if (!controller.signal.aborted) setPriceError(true); });
+      return () => controller.abort();
+    }
+    void pilot<Price>("price", { type: selection.type, documents: selection.documents }, controller.signal)
+      .then((result) => { setPrice(result); setDetails((current) => ({ ...current, date: current.date || result.earliestDeliveryDate })); })
+      .catch(() => { if (!controller.signal.aborted) setPriceError(true); });
+    return () => controller.abort();
+  }, [selection, priceAttempt]);
+
+  function collectPaymentDetails(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!price || price.uploads.some((slot) => !details.files[slot.type])) {
+      setError("Add all required document copies to continue.");
+      return;
+    }
+    setError("");
+    setMode("email");
+  }
+
+  async function verifyEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selection || busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      const id = paymentId.current ?? crypto.randomUUID();
+      paymentId.current = id;
+      try { await saveGuestPaymentDetails(id, details); }
+      catch { throw new CustomerError("Allow browser storage to keep your delivery details and uploads."); }
+      await requestEmailLink(email, undefined, { ...selection, paymentDraftId: id });
+      setMode("sent");
+    } catch (failure) { setError(errorMessage(failure, "Couldn’t send the verification link. Try again.")); }
+    finally { setBusy(false); }
+  }
+
+  const changeAddress = (field: "addressLine" | "city", value: string) => setDetails((current) => ({
+    ...current,
+    address: { ...current.address, [field]: value },
+  }));
+
+  return <div className="customer">
+    <GuestRenewalHeader />
+    <main className="customer-main">
+      <Link className="customer-back" href="/renew/start"><ArrowLeft size={16} aria-hidden="true" /> Back to your papers</Link>
+      <div className="customer-card customer-narrow mt-0">
+        <h1>Review price</h1>
+        {selection === undefined ? <p role="status">Loading your renewal…</p>
+          : !selection ? <><p>Choose the papers you want to renew to continue.</p><Link className="customer-primary" href="/renew/start">Choose your papers</Link></>
+          : <>
+            <p><strong>Licence plate</strong> {selection.plate}</p>
+            <ul className="customer-price-lines" aria-label="Selected papers">
+              {selection.documents.map((paper) => {
+                const line = price?.lines.find((entry) => entry.paper === paper);
+                return <li key={paper}><div>{paperLabel(paper)}<PaperExpiry value={selection.expiryDates?.[paper]} /></div>
+                  {line && <strong>{money(line.documentAmount)}</strong>}
+                </li>;
+              })}
+            </ul>
+            {selection.documents.includes("Road Worthiness") && <p className="customer-small">{roadworthinessInspectionCopy}</p>}
+            {price ? <>
+              <dl className="space-y-2 border-t border-slate-200 pt-3 text-sm">
+                <div className="flex justify-between gap-4"><dt>Paper charges</dt><dd>{money(price.documentSubtotal)}</dd></div>
+                <div className="flex justify-between gap-4"><dt>AutoDrive service fees</dt><dd>{money(price.serviceFees)}</dd></div>
+                <div className="flex justify-between gap-4"><dt>Delivery</dt>
+                  <dd>{price.deliveryFee === null ? "Before payment" : money(price.deliveryFee)}</dd>
+                </div>
+              </dl>
+              <div className="customer-price-total">
+                <span>{price.deliveryFee === null ? "Subtotal" : "Total payable"}</span>
+                <strong>{money(price.subtotal + (price.deliveryFee ?? 0))}</strong>
+              </div>
+            </> : priceError
+              ? <p role="alert" className="customer-small">{selection.type ? "Prices are temporarily unavailable." : "We couldn’t confirm pricing for this plate. Your selection is saved."} <button className="customer-link" onClick={() => setPriceAttempt((count) => count + 1)}>Retry prices</button></p>
+              : <p role="status" className="customer-small">Loading current prices…</p>}
+            {mode === "review" && <div className="mt-5">
+              <button type="button" onClick={() => setMode("website")} className="customer-primary customer-full" disabled={!price}>
+                Continue by email
+              </button>
+            </div>}
+            {mode === "website" && <form onSubmit={collectPaymentDetails} className="customer-section mt-5">
+              <h2>Delivery details</h2>
+              <label className="customer-field"><span>Street address</span><input required autoComplete="street-address" maxLength={160} value={details.address.addressLine} onChange={(e) => changeAddress("addressLine", e.target.value)} /></label>
+              <label className="customer-field"><span>City or area in Lagos</span><input required autoComplete="address-level2" maxLength={60} value={details.address.city} onChange={(e) => changeAddress("city", e.target.value)} /></label>
+              {price && <label className="customer-field"><span>Delivery date</span><input type="date" required min={price.earliestDeliveryDate}
+                max={new Date(Date.parse(price.earliestDeliveryDate) + 90 * 86_400_000).toISOString().slice(0, 10)}
+                value={details.date} onChange={(e) => setDetails((current) => ({ ...current, date: e.target.value }))} /></label>}
+              {price && price.uploads.length > 0 && <h2>Document copies</h2>}
+              {price?.uploads.map((slot) => <label key={slot.type} className="customer-field">
+                <span>{slot.label}</span>
+                <input type="file" accept="image/jpeg,image/png,image/webp" required={!details.files[slot.type]} onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 8 * 1024 * 1024) {
+                    event.target.value = "";
+                    setError("Choose a JPEG, PNG or WebP photo up to 8 MB.");
+                    return;
+                  }
+                  setDetails((current) => ({ ...current, files: { ...current.files, [slot.type]: file } }));
+                  setError("");
+                }} />
+                {details.files[slot.type] && <small>{details.files[slot.type].name}</small>}
+              </label>)}
+              <button type="submit" className="customer-primary customer-full" disabled={!price}>Continue to payment</button>
+              <button type="button" className="customer-link customer-small mt-3" onClick={() => { setError(""); setMode("review"); }}>Back to price review</button>
+            </form>}
+            {mode === "email" && <form className="customer-section mt-5" onSubmit={verifyEmail}>
+              <h2>Verify your email to pay</h2>
+              <label className="customer-field"><span>Email address</span><input type="email" autoComplete="email" required maxLength={254}
+                value={email} disabled={busy} onChange={(event) => { setEmail(event.target.value); setError(""); }} /></label>
+              <button type="submit" className="customer-primary customer-full" disabled={busy}><Mail size={18} aria-hidden="true" /> {busy ? "Sending…" : "Send verification link"}</button>
+              <button type="button" className="customer-link customer-small mt-3" disabled={busy} onClick={() => { setError(""); setMode("website"); }}>Edit delivery details</button>
+            </form>}
+            {mode === "sent" && <div className="customer-section mt-5">
+              <h2>Check your inbox</h2>
+              <p role="status">Open the link sent to <strong className="break-all">{email.trim()}</strong> in this browser to continue to payment.</p>
+              <button type="button" className="customer-link customer-small" onClick={() => setMode("email")}>Change email or resend link</button>
+            </div>}
+            {error && <p role="alert" className="customer-error mt-3">{error}</p>}
+          </>}
+      </div>
+    </main>
+  </div>;
+}

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { saveGuestVehicle } from "@/lib/guest-renewal";
+import { guestVehicleFromLookup, saveGuestVehicle } from "@/lib/guest-renewal";
 import { ArrowRight, Bell, MailCheck, Search } from "lucide-react";
 import { normalizePlate, requestEmailLink, type PlateIntent } from "@/lib/email-link";
 import { track, validateDetails } from "@/lib/customer";
@@ -73,11 +73,7 @@ export default function PlateCheckSection() {
   }
 
   function beginRenewal() {
-    const saved = saveGuestVehicle({
-      plate: normalizePlate(plate),
-      make: result?.vehicle?.make ?? "",
-      model: result?.vehicle?.model ?? "",
-    });
+    const saved = saveGuestVehicle(guestVehicleFromLookup(normalizePlate(plate), result));
     if (!saved) {
       setLookupError("This browser couldn’t keep your plate for the next step. Allow browser storage and try again.");
       return;

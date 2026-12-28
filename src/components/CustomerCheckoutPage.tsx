@@ -7,6 +7,7 @@ import CustomerCheckout from "./CustomerCheckout";
 import RenewalSteps from "./RenewalSteps";
 import { loadVehicles, type Vehicle } from "@/lib/customer";
 import { errorMessage } from "@/lib/customer-errors";
+import { readVerifiedGuestPayment, type GuestPaymentDetails } from "@/lib/guest-payment-draft";
 import { readRenewalDraft } from "@/lib/renewal-draft";
 import type { Quote, Selection } from "@/lib/customer-checkout";
 
@@ -15,9 +16,10 @@ export default function CustomerCheckoutPage() {
   const [draft, setDraft] = useState<{ selection: Selection[]; quote?: Quote } | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]); const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [guestPayment, setGuestPayment] = useState<GuestPaymentDetails>();
   useEffect(() => {
     if (!user) return; let active = true; const saved = readRenewalDraft(user.uid); setDraft(saved);
-    void loadVehicles(user.uid).then((cars) => { if (active) { setVehicles(cars); setLoaded(true); } })
+    void Promise.all([loadVehicles(user.uid), readVerifiedGuestPayment(user.uid)]).then(([cars, details]) => { if (active) { setVehicles(cars); setGuestPayment(details); setLoaded(true); } })
       .catch((e) => { if (active) setError(errorMessage(e, "Couldn’t load your renewal. Try again.")); });
     return () => { active = false; };
   }, [user]);
@@ -27,6 +29,6 @@ export default function CustomerCheckoutPage() {
       : !draft || !loaded ? <div className="customer-card" role="status">Preparing your renewal…</div>
       : !draft.selection.length || draft.selection.some((s) => !vehicles.some((c) => c.carId === s.carId && c.documents.some((d) => d.id === s.documentId)))
         ? <div className="customer-card customer-empty"><h2>Choose your documents first</h2><p>Select the papers you want to renew, then review your price.</p><Link className="customer-primary" href="/renew/orders">Choose documents</Link></div>
-        : <CustomerCheckout mode="details" selection={draft.selection} initialQuote={draft.quote} vehicles={vehicles} onRegistrationSaved={(carId, plateNumber, state) => setVehicles((cars) => cars.map((car) => car.carId === carId ? { ...car, registration: { ...car.registration, plateNumber, state } } : car))} />}
+        : <CustomerCheckout guestPayment={guestPayment} mode="details" selection={draft.selection} initialQuote={draft.quote} vehicles={vehicles} onRegistrationSaved={(carId, plateNumber, state) => setVehicles((cars) => cars.map((car) => car.carId === carId ? { ...car, registration: { ...car.registration, plateNumber, state } } : car))} />}
   </div>;
 }
