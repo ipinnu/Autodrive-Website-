@@ -7,12 +7,26 @@ export type Quote = { quoteToken: string; txRef: string; amount: number; logisti
   requiredUploads: Array<{ carId: string; carName: string; evidenceType: string; label: string }> };
 export type Address = { addressId?: string; addressLine: string; city: string; state: string; postcode: string; formatted: string; latitude?: number; longitude?: number; isPrimary?: boolean };
 export const money = (v: number) => new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(v);
-export async function customerApi<T>(path: string, body: unknown): Promise<T> {
+async function customerRequest(path: string, body: unknown) {
   const user = client().auth.currentUser;
   if (!user) throw new CustomerError("Please sign in.");
   const token = await user.getIdToken();
-  const response = await fetch(`/api/customer/${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
-  return readServiceResponse<T>(response);
+  return fetch(`/api/customer/${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+}
+export async function customerApi<T>(path: string, body: unknown): Promise<T> {
+  return readServiceResponse<T>(await customerRequest(path, body));
+}
+export async function downloadCustomerFile(path: string, body: unknown, fallbackFilename: string) {
+  const response = await customerRequest(path, body);
+  if (!response.ok) await readServiceResponse(response);
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const filename = /filename="([A-Za-z0-9_.-]+)"/.exec(disposition)?.[1] ?? fallbackFilename;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
 export async function savedAddresses(): Promise<Address[]> {
   const { auth, db } = client();

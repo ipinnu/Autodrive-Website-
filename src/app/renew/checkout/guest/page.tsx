@@ -262,23 +262,20 @@ export default function GuestCheckout() {
             </> : priceError
               ? <p role="alert" className="customer-small">{selection.type ? "Prices are temporarily unavailable." : "We couldn’t confirm pricing for this plate. Your selection is saved."} <button className="customer-link" onClick={() => setPriceAttempt((count) => count + 1)}>Retry prices</button></p>
               : <p role="status" className="customer-small">Loading current prices…</p>}
-            {mode === "review" && whatsappEnabled && <div className="mt-5">
-              {handoff?.status === "verified"
-                ? <p role="status" className="customer-notice flex gap-2"><CheckCircle2 aria-hidden="true" size={18} />Your contact has been verified.</p>
-                : handoff?.status === "expired" ? <p role="status">Your selection has been saved.</p>
-                : handoff?.status === "waiting" ? <p role="status">Send the prepared message on WhatsApp to verify your contact.</p> : null}
-              <button type="button" onClick={() => void verifyWhatsApp()} disabled={busy || (!price && handoff?.status !== "verified")} className="customer-primary customer-full">
-                <MessageCircle size={18} aria-hidden="true" />
-                {busy ? "Please wait…" : handoff?.status === "verified" ? "Open WhatsApp" : handoff?.status === "waiting" ? "Open WhatsApp again" : "Verify on WhatsApp"}
-              </button>
-              {handoff?.status !== "verified" && <button type="button" className="customer-link customer-small mt-3" disabled={busy} onClick={() => void continueOnWebsite()}>
+            {mode === "review" && <div className="mt-5">
+              {whatsappEnabled ? <>
+                {handoff?.status === "verified"
+                  ? <p role="status" className="customer-notice flex gap-2"><CheckCircle2 aria-hidden="true" size={18} />Your contact has been verified.</p>
+                  : handoff?.status === "expired" ? <p role="status">Your selection has been saved.</p>
+                  : handoff?.status === "waiting" ? <p role="status">Send the prepared message on WhatsApp to verify your contact.</p> : null}
+                <button type="button" onClick={() => void verifyWhatsApp()} disabled={busy || (!price && handoff?.status !== "verified")} className="customer-primary customer-full">
+                  <MessageCircle size={18} aria-hidden="true" />
+                  {busy ? "Please wait…" : handoff?.status === "verified" ? "Open WhatsApp" : handoff?.status === "waiting" ? "Open WhatsApp again" : "Verify on WhatsApp"}
+                </button>
+              </> : <p className="customer-small customer-muted">WhatsApp verification is currently unavailable.</p>}
+              {handoff?.status !== "verified" && <button type="button" className="customer-link customer-small mt-3" disabled={busy || !price} onClick={() => void continueOnWebsite()}>
                 Continue by email
               </button>}
-            </div>}
-            {mode === "review" && !whatsappEnabled && <div className="mt-5">
-              <button type="button" onClick={() => setMode("website")} className="customer-primary customer-full" disabled={!price}>
-                Continue by email
-              </button>
             </div>}
             {mode === "website" && <section className="customer-section mt-5">
               <h2>Delivery details</h2>

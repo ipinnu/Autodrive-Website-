@@ -11,7 +11,7 @@ import RenewalSteps from "./RenewalSteps";
 import { readRenewalDraft, saveRenewalDraft } from "@/lib/renewal-draft";
 import { client, expiryStatus, loadVehicles, track, type Vehicle } from "@/lib/customer";
 import { errorMessage } from "@/lib/customer-errors";
-import { customerApi, money, type Quote, type Selection } from "@/lib/customer-checkout";
+import { customerApi, downloadCustomerFile, money, type Quote, type Selection } from "@/lib/customer-checkout";
 
 export default function CustomerOrders() {
   const { user, profile } = useCustomer(); const [vehicles, setVehicles] = useState<Vehicle[]>([]); const [selected, setSelected] = useState<string[]>([]);
@@ -82,6 +82,11 @@ export default function CustomerOrders() {
     try { const result = await customerApi<{ url: string }>("documents/access", { orderId, objectKey }); if (tab) tab.location.replace(result.url); else window.location.assign(result.url); }
     catch (e) { tab?.close(); setError(errorMessage(e, "Couldn’t open your document. Try again.")); }
   }
+  async function downloadReceipt(orderId: string) {
+    setError("");
+    try { await downloadCustomerFile("checkout/receipt", { orderId }, `AutoDrive-receipt-${orderId}.pdf`); }
+    catch (failure) { setError(errorMessage(failure, "Couldn’t download your receipt. Try again.")); }
+  }
   return <div className={`customer-main ${tab === "renew" && selected.length ? "has-mobile-checkout" : ""}`}><div className="customer-heading"><div><span className="customer-eyebrow">Renew and track</span><h1>{tab === "renew" ? "Your papers, taken care of." : "Your renewals"}</h1>{tab === "renew" && <p>Choose what you need. Review the price. We’ll take it from there.</p>}</div><Link className="customer-secondary" href="/renew">Your vehicles</Link></div>
     <div className="customer-tabs">{[["renew", "Renew papers"], ["ongoing", `Ongoing (${ongoing.length})`], ["completed", `Delivered (${completed.length})`]].map(([id, title]) => <button key={id} className={tab === id ? "selected" : ""} onClick={() => setTab(id)}>{title}</button>)}</div>
     {returnRef && tab !== "renew" && <section className={`customer-card customer-payment-return ${approved ? "is-approved" : needsAttention ? "is-unconfirmed" : ""}`} aria-label="Payment and renewal status">
@@ -95,6 +100,7 @@ export default function CustomerOrders() {
         <li className={delivered ? "is-done" : ""}>{delivered && <CircleCheck size={15} aria-hidden="true" />}Renewal complete</li>
       </ol>}
       {approved && <button type="button" className="customer-secondary" onClick={() => { setTab(delivered ? "completed" : "ongoing"); window.requestAnimationFrame(() => document.getElementById(`renewal-${returnRef}`)?.scrollIntoView({ block: "start" })); }}>{delivered ? "View delivered documents" : "Track renewal"}</button>}
+      {approved && returnRef && <button type="button" className="customer-secondary ml-2" onClick={() => void downloadReceipt(returnRef)}>Download receipt</button>}
     </section>}{error && <div role="alert" className="customer-error">{error}</div>}
     {tab === "renew" ? <><RenewalSteps step={1} /><div className="customer-renew-grid"><div className="customer-card"><h2>Which papers are we renewing?</h2><p>Choose one or more documents, across any of your vehicles.</p>
       {vehicleLoading ? <p role="status">Loading your vehicles…</p> : !vehicles.length ? <div className="customer-empty"><FileCheck2 size={40} /><h3>Add your vehicle first</h3><p>Your documents will appear here once your vehicle is saved.</p><Link className="customer-primary" href="/renew/add-vehicle">Add vehicle</Link></div>
@@ -118,7 +124,8 @@ export default function CustomerOrders() {
       const steps = ["Received", "Processed", "Printed", isDelivered ? "Delivered" : "Shipping off"];
       const currentStep = isDelivered ? 5 : isShipping ? 4 : Math.max(1, Math.min(4, Math.trunc(Number(order.progressStage) || 1)));
       const showTracking = safeBolt && !isDelivered;
-      const hasActions = showTracking || isShipping || renewed.some((item) => item?.objectKey);
+      const canDownload = order.paymentVerified === true && order.paymentStatus === "successful";
+      const hasActions = canDownload || showTracking || isShipping || renewed.some((item) => item?.objectKey);
       return <article className="customer-ongoing-card" key={order.id} id={`renewal-${order.id}`}>
         <header className="customer-ongoing-header">
           <div>
@@ -152,6 +159,7 @@ export default function CustomerOrders() {
             <div><dt>Delivery address</dt><dd>{order.customerAddress || "Awaiting confirmation"}</dd></div>
           </dl>
           {hasActions && <div className="customer-actions customer-ongoing-actions">
+            {canDownload && <button type="button" className="customer-secondary" onClick={() => void downloadReceipt(order.id)}>Download receipt</button>}
             {renewed.map((item, index) => item?.objectKey ? <button key={index} type="button" className="customer-secondary" onClick={() => void openDocument(order.id, String(item.objectKey))}>View {String(item.label || item.documentId || "soft copy")}</button> : null)}
             {showTracking && <a href={bolt} target="_blank" rel="noopener noreferrer" className="customer-secondary">Track delivery</a>}
             {isShipping && <button type="button" disabled={busy} className="customer-primary" onClick={() => { if (window.confirm("Have you received your documents?")) void action(order.id, "confirm_received"); }}>I’ve received my documents</button>}
