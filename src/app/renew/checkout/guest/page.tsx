@@ -224,8 +224,8 @@ export default function GuestCheckout() {
   return <div className="customer">
     <GuestRenewalHeader />
     <main className="customer-main">
-      <Link className="customer-back" href="/renew/start"><ArrowLeft size={16} aria-hidden="true" /> Back to your papers</Link>
       <div className="customer-card customer-narrow mt-0">
+        <Link className="customer-secondary mb-4" href="/renew/start"><ArrowLeft size={16} aria-hidden="true" /> Back to your papers</Link>
         {verificationDraft !== null ? <GuestPaymentVerification draftId={verificationDraft} /> : <>
         <h1>Review price</h1>
         {selection === undefined ? <p role="status">Loading your renewal…</p>
