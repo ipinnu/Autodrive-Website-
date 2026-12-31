@@ -61,11 +61,11 @@ export default function GuestRenewalStart() {
     <GuestRenewalHeader />
     <main className="customer-main">
       <div className="customer-card customer-narrow mt-0">
-        <Link className="customer-secondary mb-4" href="/#plate-check"><ArrowLeft size={16} aria-hidden="true" /> Back to plate check</Link>
+        <Link className="customer-secondary mb-4" href="/renew/check-plate"><ArrowLeft size={16} aria-hidden="true" /> Back to plate check</Link>
         {vehicle === undefined ? <p role="status">Opening your renewal…</p>
         : !vehicle ? <>
           <h1>Renew your papers</h1><p>Start with your licence plate.</p>
-          <Link className="customer-primary" href="/#plate-check">Check my plate</Link>
+          <Link className="customer-primary" href="/renew/check-plate">Check my plate</Link>
         </> : <>
           <div className="mb-4 flex items-center gap-3">
             <VehicleIcon make={details.make} />

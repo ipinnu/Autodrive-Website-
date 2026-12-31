@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { guestVehicleFromLookup, saveGuestVehicle } from "@/lib/guest-renewal";
-import { ArrowRight, Bell, MailCheck, Search } from "lucide-react";
+import Link from "next/link";
+import { guestVehicleFromLookup, readGuestVehicle, saveGuestVehicle } from "@/lib/guest-renewal";
+import { ArrowLeft, ArrowRight, Bell, MailCheck, Search } from "lucide-react";
 import { normalizePlate, requestEmailLink, type PlateIntent } from "@/lib/email-link";
 import { track, validateDetails } from "@/lib/customer";
 import { errorMessage } from "@/lib/customer-errors";
@@ -23,7 +24,7 @@ function formatDate(date: string) {
   }).format(new Date(date));
 }
 
-export default function PlateCheckSection() {
+export default function PlateCheckSection({ renewal = false }: { renewal?: boolean }) {
   const router = useRouter();
   const [lookupUnavailable, setLookupUnavailable] = useState(false);
   const [plate, setPlate] = useState("");
@@ -37,6 +38,19 @@ export default function PlateCheckSection() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const confirmationHeading = useRef<HTMLHeadingElement>(null);
+  const resultPanel = useRef<HTMLDivElement>(null);
+  const screenName = renewal ? "web_renewal_plate_check" : "web_home_plate_check";
+  const inputId = renewal ? "renewal-plate-number" : "home-plate-number";
+  const Heading = renewal ? "h1" : "h2";
+  const ResultHeading = renewal ? "h2" : "h3";
+
+  useEffect(() => {
+    if (renewal) setPlate(readGuestVehicle()?.plate ?? "");
+  }, [renewal]);
+
+  useEffect(() => {
+    if (renewal && result) resultPanel.current?.focus();
+  }, [renewal, result]);
 
   useEffect(() => {
     if (sent) confirmationHeading.current?.focus();
@@ -59,7 +73,7 @@ export default function PlateCheckSection() {
       return;
     }
     setLookingUp(true);
-    void track("cta_tapped", { screenName: "web_home_plate_check", ctaLabel: "Check my plate" });
+    void track("cta_tapped", { screenName, ctaLabel: "Check my plate" });
     try {
       setResult(await lookupPlate(normalized));
     } catch (error) {
@@ -78,7 +92,7 @@ export default function PlateCheckSection() {
       setLookupError("This browser couldn’t keep your plate for the next step. Allow browser storage and try again.");
       return;
     }
-    void track("cta_tapped", { screenName: "web_home_plate_check", ctaLabel: "Renew these papers" });
+    void track("cta_tapped", { screenName, ctaLabel: renewal ? "Choose your papers" : "Renew these papers" });
     router.push("/renew/start");
   }
 
@@ -109,24 +123,28 @@ export default function PlateCheckSection() {
   const watch = result?.documents.some(({ status }) => status === "watch");
   const hasKnownDates = result?.documents.some(({ status }) => status !== "unknown");
   const incomplete = result?.documents.some(({ status }) => status === "unknown");
-  const remindFirst = !expired && result?.documents.some(({ status, expiryDate }) => Boolean(expiryDate) && (status === "watch" || status === "current"));
+  const remindFirst = !renewal && !expired && result?.documents.some(({ status, expiryDate }) => Boolean(expiryDate) && (status === "watch" || status === "current"));
   const reminderPanel = "mt-6 rounded-2xl border border-[#e6d9be] bg-[#fcf9f2] p-4 sm:p-6";
   const fieldStyle = "min-h-12 w-full rounded-xl border border-[#b7c8e2] bg-white px-4 text-navy outline-none focus:border-[#a1824a] focus:ring-2 focus:ring-[#a1824a]/30";
   const buttonStyle = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-navy px-5 font-semibold text-white hover:bg-[#204583] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a1824a] disabled:opacity-60";
 
   return (
-    <section id="plate-check" aria-labelledby="plate-check-title" className="scroll-mt-28 bg-[#f0f5fd] section-padding">
-      <div className="container-wide">
+    <section id="plate-check" aria-labelledby="plate-check-title" className={renewal ? "" : "scroll-mt-28 bg-[#f0f5fd] section-padding"}>
+      <div className={renewal ? "" : "container-wide"}>
         <div className="mx-auto max-w-3xl rounded-[1.75rem] border border-[#dbe6f5] bg-white p-5 shadow-[0_24px_65px_-44px_rgba(18,49,107,0.5)] sm:p-10">
-          <div aria-hidden="true" className="mb-5 h-0.5 w-10 rounded-full bg-gold" />
-          <h2 id="plate-check-title" className="font-lora text-3xl font-bold tracking-tight text-navy sm:text-4xl">
-            Check your car papers
-          </h2>
-          <p className="mt-3 text-navy/75">Enter your plate number to see when your papers expire.</p>
+          {renewal
+            ? <Link href="/" className="customer-secondary mb-5"><ArrowLeft size={16} aria-hidden="true" /> Back to home</Link>
+            : <div aria-hidden="true" className="mb-5 h-0.5 w-10 rounded-full bg-gold" />}
+          <Heading id="plate-check-title" className="font-lora text-3xl font-bold tracking-tight text-navy sm:text-4xl">
+            {renewal ? "Check your plate" : "Check your car papers"}
+          </Heading>
+          <p className="mt-3 text-navy/75">{renewal
+            ? "Enter your licence plate to find your vehicle. Next, you’ll choose the papers you want to renew."
+            : "Enter your plate number to see when your papers expire."}</p>
           <form onSubmit={checkPlate} className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-end">
-            <label htmlFor="home-plate-number" className="min-w-0 flex-1 text-sm font-semibold text-navy">
+            <label htmlFor={inputId} className="min-w-0 flex-1 text-sm font-semibold text-navy">
               Licence plate number
-              <input id="home-plate-number" className={`mt-2 ${fieldStyle}`} value={plate}
+              <input id={inputId} className={`mt-2 ${fieldStyle}`} value={plate}
                 onChange={(event) => { setPlate(event.target.value.toUpperCase()); setResult(null); setLookupError(""); setLookupUnavailable(false); }}
                 placeholder="ABC123DE" autoCapitalize="characters" autoComplete="off" spellCheck={false}
                 maxLength={24} required disabled={lookingUp || saving} />
@@ -142,13 +160,13 @@ export default function PlateCheckSection() {
             Continue with this plate <ArrowRight size={17} aria-hidden="true" />
           </button>}
 
-          {result && <div className="mt-7 border-t border-[#e6d9be] pt-6">
+          {result && <div ref={resultPanel} tabIndex={renewal ? -1 : undefined} role={renewal ? "region" : undefined} aria-label={renewal ? "Plate check results" : undefined} className="mt-7 border-t border-[#e6d9be] pt-6">
             {result.vehicle && (
               <header className="mb-4 flex items-center gap-3 sm:gap-4">
                 <div className="flex shrink-0 items-center justify-center">
                   <VehicleIcon make={result.vehicle.make} />
                 </div>
-                <h3 className="min-w-0 break-words text-navy">
+                <ResultHeading className="min-w-0 break-words text-navy">
                   {result.vehicle.make && (
                     <span className={result.vehicle.model
                       ? "block text-xs font-semibold uppercase tracking-[0.18em] text-[#735621]"
@@ -161,7 +179,7 @@ export default function PlateCheckSection() {
                       {result.vehicle.model}
                     </span>
                   )}
-                </h3>
+                </ResultHeading>
               </header>
             )}
             <p className="mb-3 text-sm font-semibold text-navy">Plate: {normalizePlate(plate)}</p>
@@ -192,7 +210,7 @@ export default function PlateCheckSection() {
               </button>}
               <button type="button" className={remindFirst ? "min-h-12 rounded-xl border border-navy px-5 font-semibold text-navy" : buttonStyle}
                 disabled={saving} onClick={beginRenewal}>
-                Renew these papers <ArrowRight size={17} className="ml-1 inline" aria-hidden="true" />
+                {renewal ? "Choose your papers" : "Renew these papers"} <ArrowRight size={17} className="ml-1 inline" aria-hidden="true" />
               </button>
             </div>}
             {intent && !sent && <div className={reminderPanel}>
